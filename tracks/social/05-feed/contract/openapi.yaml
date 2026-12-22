@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 05 (home feed)
+  title: "#TAG API — lab 05 (home feed)"
   version: 1.0.0
   description: |
     The home feed: the first screen of the app and the most loaded endpoint in the product.

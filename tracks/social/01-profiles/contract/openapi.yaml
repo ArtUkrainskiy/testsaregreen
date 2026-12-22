@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 01 (profiles and registration)
+  title: "#TAG API — lab 01 (profiles and registration)"
   version: 1.0.0
   description: |
-    Kadr API contract for the MVP: reference data (countries, languages, interests), user
+    #TAG API contract for the MVP: reference data (countries, languages, interests), user
     registration and profiles, people search.
 
     General rules:

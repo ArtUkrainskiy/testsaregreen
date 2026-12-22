@@ -6,12 +6,12 @@ import re
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qsl, unquote, urlparse
 
-from . import config, db, notifications, posts, users
+from . import config, db, feed, posts, users
 from .errors import ApiError, invalid, not_found
 
-log = logging.getLogger("kadr.http")
+log = logging.getLogger("tag.http")
 
 
 def health(req):
@@ -24,14 +24,15 @@ ROUTES = [
     ("GET", r"/health", health),
     ("POST", r"/users", users.create),
     ("GET", r"/users/([^/]+)", users.profile),
-    ("GET", r"/users/([^/]+)/posts", posts.of_user),
+    ("PUT", r"/users/([^/]+)/follow", users.follow),
+    ("DELETE", r"/users/([^/]+)/follow", users.unfollow),
+    ("PUT", r"/users/([^/]+)/mute", users.mute),
+    ("DELETE", r"/users/([^/]+)/mute", users.unmute),
     ("POST", r"/posts", posts.create),
     ("GET", r"/posts/([^/]+)", posts.get),
     ("POST", r"/posts/([^/]+)/likes", posts.like),
     ("DELETE", r"/posts/([^/]+)/likes", posts.unlike),
-    ("POST", r"/posts/([^/]+)/comments", posts.comment),
-    ("GET", r"/posts/([^/]+)/comments", posts.comments),
-    ("GET", r"/notifications", notifications.of_viewer),
+    ("GET", r"/feed", feed.page),
 ]
 
 
@@ -44,8 +45,15 @@ def to_json(value):
 
 
 class Request:
-    def __init__(self, viewer, raw):
-        self.viewer, self.raw = viewer, raw
+    def __init__(self, viewer, query, raw):
+        self.viewer, self.query, self.raw = viewer, query, raw
+
+    def int(self, name, default, low, high):
+        """A number of the query string."""
+        value = self.query.get(name, str(default))
+        if not value.isdecimal() or not low <= int(value) <= high:
+            raise invalid(f"{name}: {low}-{high}")
+        return int(value)
 
     def text(self, field, max_length):
         """A required non-empty string of the JSON body."""
@@ -66,15 +74,16 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self):
         started = time.monotonic()
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        path = unquote(urlparse(self.path).path)
+        url = urlparse(self.path)
+        path = unquote(url.path)
         try:
-            status, body = self.route(path, Request(self.headers.get("X-Viewer"), raw))
+            status, body = self.route(path, Request(self.headers.get("X-Viewer"), dict(parse_qsl(url.query)), raw))
         except ApiError as e:
             status, body = e.status, {"error": {"code": e.code, "message": e.message}}
         except Exception as e:
             log.error("%s %s: %s: %s", self.command, path, type(e).__name__, e)
             status, body = 500, {"error": {"code": "internal", "message": "internal error"}}
-        payload = json.dumps(body, default=to_json).encode()
+        payload = b"" if status == 204 else json.dumps(body, default=to_json).encode()
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -92,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
                 return view(req, *match.groups())
         raise not_found("route")
 
-    do_GET = do_POST = do_DELETE = handle_request
+    do_GET = do_POST = do_PUT = do_DELETE = handle_request
 
     def log_message(self, *args):
         pass

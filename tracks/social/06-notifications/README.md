@@ -1,6 +1,6 @@
 # 06 — Notifications
 
-> **Theme:** Kadr social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Also:** a mock push gateway (started for you), a queue if you want one
 > · **Needs:** labs 01–05 in the same service
 

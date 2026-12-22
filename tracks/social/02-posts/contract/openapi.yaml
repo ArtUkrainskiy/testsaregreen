@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 02 (posts and hashtags)
+  title: "#TAG API — lab 02 (posts and hashtags)"
   version: 1.0.0
   description: |
     Posts with photos and videos, hashtags, profile and hashtag feeds, post search,

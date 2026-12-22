@@ -160,7 +160,7 @@ def _start(lab: Lab, copy: int, image: str = IMAGE, data: Optional[str] = None, 
         "-e", f"DATABASE_URL=postgresql://polygon:polygon@postgres:5432/{data or database(lab)}", "-e", "PUSH_URL=http://push:8090/push",
         # for an OpenTelemetry SDK, should the learner add one (./poly monitor up --telemetry)
         "-e", "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318", "-e", "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
-        "-e", f"OTEL_SERVICE_NAME=kadr-{copy}",
+        "-e", f"OTEL_SERVICE_NAME=tag-{copy}",
         *(["--restart", f"on-failure:{restarts}"] if restarts else []),
         image], what="the service does not start")
 

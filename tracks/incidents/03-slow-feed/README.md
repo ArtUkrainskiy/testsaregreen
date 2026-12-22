@@ -60,11 +60,11 @@ Readers to try (`curl -H 'X-Viewer: user_6001' localhost:8080/feed`):
 
 ```
 CHANGELOG.md        what came with 1.14
-kadr/feed.py        the feed
-kadr/posts.py       a post as the app gets it; likes
-kadr/users.py       users, follows, mutes
-kadr/db.py          the connection pool, transactions, migrations
-kadr/main.py        HTTP: routes, errors, the access log
+tag/feed.py         the feed
+tag/posts.py        a post as the app gets it; likes
+tag/users.py        users, follows, mutes
+tag/db.py           the connection pool, transactions, migrations
+tag/main.py         HTTP: routes, errors, the access log
 migrations/         the schema and the data
 ```
 

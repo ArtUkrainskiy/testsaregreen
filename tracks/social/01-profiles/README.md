@@ -1,10 +1,10 @@
 # 01 — Profiles and registration
 
-> **Theme:** Kadr social network · **Level:** 2/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 2/5 · **DB:** your choice (postgres / mysql / mongo)
 
 ## The story
 
-Kadr is launching its MVP. The mobile team needs sign-up, profiles and people search,
+#TAG is launching its MVP. The mobile team needs sign-up, profiles and people search,
 the content team needs to manage the reference data: countries, languages and the interest tree.
 The contract is agreed: [`contract/openapi.yaml`](contract/openapi.yaml). The data in
 [`fixtures/`](fixtures/) is a dump of the reference data from a spreadsheet. **What tables or

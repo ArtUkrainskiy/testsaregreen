@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 03 (follows, private accounts, blocks)
+  title: "#TAG API — lab 03 (follows, private accounts, blocks)"
   version: 1.0.0
   description: |
     The social graph: follows, follow requests to private accounts, blocks, follower lists,

@@ -9,7 +9,7 @@ from psycopg_pool import ConnectionPool
 
 from . import config
 
-log = logging.getLogger("kadr.db")
+log = logging.getLogger("tag.db")
 MIGRATIONS = pathlib.Path(__file__).parent.parent / "migrations"
 
 pool = ConnectionPool(
@@ -17,7 +17,7 @@ pool = ConnectionPool(
     min_size=2,
     max_size=config.DB_POOL_SIZE,
     timeout=config.DB_POOL_TIMEOUT,
-    kwargs={"row_factory": dict_row, "application_name": "kadr", "options": "-c statement_timeout=10s"},
+    kwargs={"row_factory": dict_row, "application_name": "tag", "options": "-c statement_timeout=10s"},
     open=False,
 )
 

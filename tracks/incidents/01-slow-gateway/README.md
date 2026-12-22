@@ -5,7 +5,7 @@
 
 ## The ticket
 
-> **Kadr is down, again** · priority: high
+> **#TAG is down, again** · priority: high
 >
 > Support, 14:20: "People write that nothing opens. Not the profile, not a post, not the likes. Just a spinner, sometimes
 > an error. It started at about 14:05."
@@ -41,11 +41,11 @@ You are the next one on call. The provider will be slow again, and it will be do
 ## The service
 
 ```
-kadr/main.py            HTTP: routes, errors, the access log (start here)
-kadr/db.py              the connection pool, transactions, migrations
-kadr/users.py posts.py  the API
-kadr/notifications.py   the list in the app and the push
-kadr/push.py            the client of the push gateway
+tag/main.py             HTTP: routes, errors, the access log (start here)
+tag/db.py               the connection pool, transactions, migrations
+tag/users.py posts.py   the API
+tag/notifications.py    the list in the app and the push
+tag/push.py             the client of the push gateway
 migrations/             the schema, and the history: 1,000 users, 5,000 posts, 50,000 likes
 ```
 

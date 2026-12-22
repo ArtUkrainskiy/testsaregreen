@@ -1,6 +1,6 @@
 # 05 — Home feed
 
-> **Theme:** Kadr social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Also available:** a cache (Valkey) and a queue (Redpanda, the Kafka API)
 > · **Needs:** labs 01–04 in the same service
 

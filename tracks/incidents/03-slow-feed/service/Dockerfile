@@ -4,4 +4,4 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 COPY . .
 ENV PYTHONUNBUFFERED=1
-CMD ["python", "-m", "kadr.main"]
+CMD ["python", "-m", "tag.main"]

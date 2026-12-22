@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 07 (24-hour stories)
+  title: "#TAG API — lab 07 (24-hour stories)"
   version: 1.0.0
   description: |
     Stories: a photo or a short video that lives 24 hours. Who has seen it, a "close friends" audience, and

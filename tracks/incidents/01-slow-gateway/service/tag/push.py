@@ -7,7 +7,7 @@ import urllib.request
 
 from . import config
 
-log = logging.getLogger("kadr.push")
+log = logging.getLogger("tag.push")
 TIMEOUT = 30
 ATTEMPTS = 3
 

@@ -6,10 +6,10 @@ Run `./poly reproduce`. When it is frozen, in another terminal: `./poly app shel
 
 ```sql
 SELECT pid, state, wait_event_type, now() - xact_start AS in_transaction, left(query, 70) AS last_query
-FROM pg_stat_activity WHERE application_name = 'kadr';
+FROM pg_stat_activity WHERE application_name = 'tag';
 ```
 
-How many are there? How many does `kadr/config.py` allow? `state` is the interesting column.
+How many are there? How many does `tag/config.py` allow? `state` is the interesting column.
 
 ## Who holds the connections
 

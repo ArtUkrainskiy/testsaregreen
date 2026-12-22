@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 08 (search, trends, analytics)
+  title: "#TAG API — lab 08 (search, trends, analytics)"
   version: 1.0.0
   description: |
     People search with ranking, hashtags trending in your network, engagement analytics for authors, and the
@@ -12,7 +12,7 @@ info:
     ## The search cluster
 
     Post search is built by the search team on their own cluster. Your service must keep **one document per
-    post** there — every change in Kadr that changes a document reaches the cluster **within 5 seconds**.
+    post** there — every change in #TAG that changes a document reaches the cluster **within 5 seconds**.
     Address: `http://127.0.0.1:18091` (`./poly mock url search`).
 
     ```
@@ -45,7 +45,7 @@ info:
     - **Versions.** Every write of a document carries a version higher than any earlier write of this document
       (deletes included). The cluster keeps the highest version it has seen and ignores the rest — so writes may
       arrive in any order and be retried any number of times, as long as the versions grow.
-    - **The API never waits for the cluster.** While it is down or slow, Kadr works as usual and catches up
+    - **The API never waits for the cluster.** While it is down or slow, #TAG works as usual and catches up
       when it is back.
 
     ## Errors

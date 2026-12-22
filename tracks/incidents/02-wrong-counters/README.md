@@ -23,7 +23,7 @@
 ## What to do
 
 1. `./poly start incidents/02`, then `./poly reproduce`: people act on three new posts, then the numbers are compared with the lists.
-2. Why can the developer not reproduce it? Read `like()` in `kadr/posts.py` and run it in your head **twice at the same time**, line by line. Write
+2. Why can the developer not reproduce it? Read `like()` in `tag/posts.py` and run it in your head **twice at the same time**, line by line. Write
    down an order of the steps that loses a like. Then one that puts the same person into the list twice.
 3. Find every place with the same problem: there are more than one.
 4. Read [what the numbers mean](contract/openapi.yaml). Answer before you write code:
@@ -38,10 +38,10 @@
 ## The service
 
 ```
-kadr/posts.py       posts, likes, comments: the heart of the incident
-kadr/users.py       profiles, with likes_received
-kadr/db.py          the connection pool, transactions (READ COMMITTED, the default), migrations
-kadr/main.py        HTTP: routes, errors, the access log
+tag/posts.py        posts, likes, comments: the heart of the incident
+tag/users.py        profiles, with likes_received
+tag/db.py           the connection pool, transactions (READ COMMITTED, the default), migrations
+tag/main.py         HTTP: routes, errors, the access log
 migrations/         the schema, and the history: 1,000 users, 5,000 posts, 50,000 likes, with a year of traces of the bug
 ```
 

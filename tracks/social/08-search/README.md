@@ -1,12 +1,12 @@
 # 08 — Search, trends, analytics
 
-> **Theme:** Kadr social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Also:** a mock search cluster (`./poly mock up search`)
 > · **Needs:** labs 01–07 in the same service
 
 ## The story
 
-Kadr is big enough that people get lost in it. The search box has to find "anna" among a million users and put the
+#TAG is big enough that people get lost in it. The search box has to find "anna" among a million users and put the
 right Anna first. The home screen shows what is trending among the people you follow today. Authors want numbers:
 how do my posts usually do — not on average, but "half of my posts get at most N likes".
 

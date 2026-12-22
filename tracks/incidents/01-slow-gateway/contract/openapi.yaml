@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — incident 01
+  title: "#TAG API — incident 01"
   version: 1.0.0
   description: |
-    A small part of Kadr: users, posts, likes, comments, notifications. The service you are given implements it; after
+    A small part of #TAG: users, posts, likes, comments, notifications. The service you are given implements it; after
     your repair it still must.
 
     `X-Viewer` carries the username of the caller (set by our API gateway). Errors:

@@ -36,10 +36,10 @@
 ## The service
 
 ```
-kadr/db.py                           the connection pool, transactions, and migrate(): runs when the service starts, before it listens
+tag/db.py                            the connection pool, transactions, and migrate(): runs when the service starts, before it listens
 migrations/003_last_activity.sql     the migration of 2.4
-kadr/posts.py                        posts, likes, comments, and the new GET /posts/active
-kadr/users.py, kadr/main.py          profiles; HTTP: routes, errors, the access log
+tag/posts.py                         posts, likes, comments, and the new GET /posts/active
+tag/users.py, tag/main.py            profiles; HTTP: routes, errors, the access log
 ```
 
 400,000 posts, 800,000 comments. What is new in 2.4:

@@ -1,6 +1,6 @@
 # 07 — 24-hour stories
 
-> **Theme:** Kadr social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 4/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Also:** the mock push gateway of lab 06
 > · **Needs:** labs 01–06 in the same service
 

@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 06 (notifications)
+  title: "#TAG API — lab 06 (notifications)"
   version: 1.0.0
   description: |
     "anna and 5 others liked your post": in-app notifications, the unread badge, and push notifications sent

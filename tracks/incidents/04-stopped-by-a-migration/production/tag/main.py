@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlparse
 from . import config, db, posts, users
 from .errors import ApiError, invalid, not_found
 
-log = logging.getLogger("kadr.http")
+log = logging.getLogger("tag.http")
 
 
 def health(req):
@@ -28,11 +28,8 @@ ROUTES = [
     ("POST", r"/posts", posts.create),
     ("GET", r"/posts/([^/]+)", posts.get),
     ("POST", r"/posts/([^/]+)/likes", posts.like),
-    ("DELETE", r"/posts/([^/]+)/likes", posts.unlike),
-    ("GET", r"/posts/([^/]+)/likes", posts.likers),
     ("POST", r"/posts/([^/]+)/comments", posts.comment),
     ("GET", r"/posts/([^/]+)/comments", posts.comments),
-    ("DELETE", r"/comments/([^/]+)", posts.delete_comment),
 ]
 
 
@@ -93,7 +90,7 @@ class Handler(BaseHTTPRequestHandler):
                 return view(req, *match.groups())
         raise not_found("route")
 
-    do_GET = do_POST = do_DELETE = handle_request
+    do_GET = do_POST = handle_request
 
     def log_message(self, *args):
         pass

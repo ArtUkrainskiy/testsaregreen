@@ -8,10 +8,10 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
-from . import config, db, posts, users
+from . import config, db, notifications, posts, users
 from .errors import ApiError, invalid, not_found
 
-log = logging.getLogger("kadr.http")
+log = logging.getLogger("tag.http")
 
 
 def health(req):
@@ -26,11 +26,12 @@ ROUTES = [
     ("GET", r"/users/([^/]+)", users.profile),
     ("GET", r"/users/([^/]+)/posts", posts.of_user),
     ("POST", r"/posts", posts.create),
-    ("GET", r"/posts/active", posts.active),
     ("GET", r"/posts/([^/]+)", posts.get),
     ("POST", r"/posts/([^/]+)/likes", posts.like),
+    ("DELETE", r"/posts/([^/]+)/likes", posts.unlike),
     ("POST", r"/posts/([^/]+)/comments", posts.comment),
     ("GET", r"/posts/([^/]+)/comments", posts.comments),
+    ("GET", r"/notifications", notifications.of_viewer),
 ]
 
 
@@ -73,7 +74,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             log.error("%s %s: %s: %s", self.command, path, type(e).__name__, e)
             status, body = 500, {"error": {"code": "internal", "message": "internal error"}}
-        payload = b"" if status == 204 else json.dumps(body, default=to_json).encode()
+        payload = json.dumps(body, default=to_json).encode()
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
@@ -91,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
                 return view(req, *match.groups())
         raise not_found("route")
 
-    do_GET = do_POST = handle_request
+    do_GET = do_POST = do_DELETE = handle_request
 
     def log_message(self, *args):
         pass

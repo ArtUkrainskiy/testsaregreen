@@ -1,6 +1,6 @@
 # 02 — Posts and hashtags
 
-> **Theme:** Kadr social network · **Level:** 3/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 3/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Needs:** lab 01 (users, countries) in the same service
 
 ## The story

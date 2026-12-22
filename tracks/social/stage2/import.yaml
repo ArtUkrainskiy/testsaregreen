@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — stage 2 (importing the history)
+  title: "#TAG API — stage 2 (importing the history)"
   version: 1.0.0
   description: |
     Stage 2 of every lab starts from years of history: the old app's data moves into your service through these

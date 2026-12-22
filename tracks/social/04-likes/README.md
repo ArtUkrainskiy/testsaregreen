@@ -1,6 +1,6 @@
 # 04 — Likes and comments
 
-> **Theme:** Kadr social network · **Level:** 3/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 3/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Needs:** labs 01–03 in the same service
 
 ## The story

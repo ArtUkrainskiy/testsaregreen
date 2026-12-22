@@ -16,7 +16,7 @@ const MIX = {
 export const options = opts(Object.keys(MIX));
 const next = chooser(MIX);
 const enc = encodeURIComponent;
-const PHOTO = { kind: "photo", url: "https://cdn.kadr.example/m/load.jpg", width: 1080, height: 1350 };
+const PHOTO = { kind: "photo", url: "https://cdn.tag.example/m/load.jpg", width: 1080, height: 1350 };
 const day = (d) => daysAgo(d).toISOString().slice(0, 10);       // relative to the import's T0
 
 export default function () {

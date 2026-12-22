@@ -1,4 +1,4 @@
-"""The history of Kadr for stage 2: users, posts and the follow graph over three years, with the skew of a real
+"""The history of #TAG for stage 2: users, posts and the follow graph over three years, with the skew of a real
 social network.
 
     python social.py --scale s|m|l [--seed 1] --fixtures DIR --out DIR
@@ -233,7 +233,7 @@ def gen_posts(rng, users, out):
                 video = rng.random() < 0.15
                 wd, ht = rng.choice(((1080, 1080), (1080, 1350), (1080, 1920), (1920, 1080), (720, 1280)))
                 media.append({"kind": "video" if video else "photo",
-                              "url": f"https://cdn.kadr.example/m/{rng.getrandbits(64):016x}.{'mp4' if video else 'jpg'}",
+                              "url": f"https://cdn.tag.example/m/{rng.getrandbits(64):016x}.{'mp4' if video else 'jpg'}",
                               "width": wd, "height": ht, "duration_ms": rng.randint(1000, 600000) if video else None,
                               "alt": None})
             edited = min(0, created + rng.randint(60, 2 * 86400)) if rng.random() < 0.05 else None

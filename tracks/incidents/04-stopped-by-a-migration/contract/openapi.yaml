@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — incident 04
+  title: "#TAG API — incident 04"
   version: 2.4.0
   description: |
-    A small part of Kadr: users, posts, likes, comments. Version 2.3 is in production. Version 2.4 adds `GET /posts/active` and the
+    A small part of #TAG: users, posts, likes, comments. Version 2.3 is in production. Version 2.4 adds `GET /posts/active` and the
     field `last_activity_at` of a post; the rest is the same.
 
     `X-Viewer` carries the username of the caller. Errors: `{"error": {"code", "message"}}` — 401 `unauthorized`,

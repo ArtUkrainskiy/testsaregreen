@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — incident 03
+  title: "#TAG API — incident 03"
   version: 1.0.0
   description: |
-    A small part of Kadr: users, follows, mutes, posts, likes and the home feed. The service you are given implements it, only slowly;
+    A small part of #TAG: users, follows, mutes, posts, likes and the home feed. The service you are given implements it, only slowly;
     after your repair it still must.
 
     `X-Viewer` carries the username of the caller. Upper and lower case of a username are the same everywhere.

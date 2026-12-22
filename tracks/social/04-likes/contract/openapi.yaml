@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Kadr API — lab 04 (likes and comments)
+  title: "#TAG API — lab 04 (likes and comments)"
   version: 1.0.0
   description: |
     Likes, comments with replies, the counters on every post, and the posts that are hot right now.

@@ -1,10 +1,10 @@
-# Theme 1 — "Kadr" social network
+# Theme 1 — "#TAG" social network
 
 > Level: from simple to medium. You start from scratch: a contract and raw reference data.
 
 ## The story
 
-You are the first backend developer at **Kadr**, a startup building a photo social network. The frontend
+You are the first backend developer at **#TAG** (Tests Are Green), a photo-sharing social network. The frontend
 and mobile teams have already agreed on the API contract and are building against it. Your job:
 **design the DB and write the service** so that it meets the contract, survives growth, and does not
 break the data.

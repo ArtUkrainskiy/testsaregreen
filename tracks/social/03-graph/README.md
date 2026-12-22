@@ -1,11 +1,11 @@
 # 03 — Follows, private accounts, blocks
 
-> **Theme:** Kadr social network · **Level:** 3/5 · **DB:** your choice (postgres / mysql / mongo)
+> **Theme:** #TAG social network · **Level:** 3/5 · **DB:** your choice (postgres / mysql / mongo)
 > · **Needs:** labs 01 and 02 in the same service
 
 ## The story
 
-Kadr gets a social graph. People follow each other; some accounts go private and approve every follower
+#TAG gets a social graph. People follow each other; some accounts go private and approve every follower
 by hand; people block each other. Two screens are new: the "whom to follow" list and the line
 "Followed by anna, bob and 12 others" on a profile.
 
