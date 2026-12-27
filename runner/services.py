@@ -24,7 +24,11 @@ class Service:
     port_variable: str
     default_port: int
     address_format: str              # what the learner's service connects to
-    volume: Optional[str] = None
+    volume_key: Optional[str] = None
+
+    @property
+    def volume(self) -> Optional[str]:
+        return f"{docker.PROJECT}-{self.volume_key}" if self.volume_key else None
 
     @property
     def port(self) -> int:
@@ -41,11 +45,11 @@ class Service:
 
 
 ALL = {service.name: service for service in (
-    Service("postgres", DB, "POLY_PG_PORT", 15432, "postgresql://polygon:polygon@127.0.0.1:{port}/polygon", "testsaregreen-pg-data"),
-    Service("mysql", DB, "POLY_MYSQL_PORT", 13306, "mysql://polygon:polygon@127.0.0.1:{port}/polygon", "testsaregreen-mysql-data"),
-    Service("mongo", DB, "POLY_MONGO_PORT", 17017, "mongodb://127.0.0.1:{port}/polygon?directConnection=true", "testsaregreen-mongo-data"),
+    Service("postgres", DB, "POLY_PG_PORT", 15432, "postgresql://polygon:polygon@127.0.0.1:{port}/polygon", "pg-data"),
+    Service("mysql", DB, "POLY_MYSQL_PORT", 13306, "mysql://polygon:polygon@127.0.0.1:{port}/polygon", "mysql-data"),
+    Service("mongo", DB, "POLY_MONGO_PORT", 17017, "mongodb://127.0.0.1:{port}/polygon?directConnection=true", "mongo-data"),
     Service("valkey", CACHE, "POLY_VALKEY_PORT", 16379, "redis://127.0.0.1:{port}"),
-    Service("redpanda", QUEUE, "POLY_KAFKA_PORT", 19092, "127.0.0.1:{port}  (Kafka bootstrap server)", "testsaregreen-redpanda-data"),
+    Service("redpanda", QUEUE, "POLY_KAFKA_PORT", 19092, "127.0.0.1:{port}  (Kafka bootstrap server)", "redpanda-data"),
     Service("push", MOCK, "POLY_PUSH_PORT", 18090,
             "http://127.0.0.1:{port}/push  (mock push gateway; log: poly mock logs push)"),
     Service("search", MOCK, "POLY_SEARCH_PORT", 18091,
@@ -106,9 +110,22 @@ def start_and_wait(service: Service) -> None:
 
 def launch(service: Service) -> None:
     """Starts the container, without waiting until the service works."""
+    volume = service.volume if config.PROJECT_ROOT else None
+    if volume and volume not in docker.check_volumes() and (config.POLY_DIR / "volumes" / volume).exists():
+        raise PolyError(f"missing Docker volume {volume}. Check the Docker context or restore a snapshot. "
+                        "Only use poly stop --wipe to discard all this project's remaining volumes and start over.")
     command = docker.compose([service.name], "up", "-d", service.name)
     if shell.attached(command) != 0:      # attached: the first start pulls an image, the user sees the progress
         raise PolyError(f"{service.name} did not start (docker compose says why above)")
+    if volume:
+        folder = config.POLY_DIR / "volumes"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / volume).touch()
+
+
+def forget_volume(volume: str) -> None:
+    if config.PROJECT_ROOT:
+        (config.POLY_DIR / "volumes" / volume).unlink(missing_ok=True)
 
 
 def stop(service: Service) -> None:
@@ -144,9 +161,15 @@ def health(container: str) -> str:
 
 
 def stop_all(wipe: bool) -> None:
+    if wipe and config.PROJECT_ROOT:
+        docker.check_volumes()
     arguments = ["down", *(["-v"] if wipe else []), "--remove-orphans"]
     if shell.attached(docker.compose(["*"], *arguments)) != 0:     # every profile, the monitoring too
         raise PolyError("docker compose could not stop everything (see above)")
+    if wipe and config.PROJECT_ROOT:
+        for service in ALL.values():
+            if service.volume:
+                forget_volume(service.volume)
 
 
 def images(services: Iterable[Service]) -> list[str]:

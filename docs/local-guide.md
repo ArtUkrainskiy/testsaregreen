@@ -12,21 +12,28 @@ git clone https://github.com/ArtUkrainskiy/testsaregreen.git
 cd testsaregreen
 ./poly doctor            # check the environment
 ./poly labs              # show available tasks
-./poly setup postgres    # optional, pre-pull images and create .env
+./poly setup postgres    # optional, pre-pull images
 ```
 
 `start` pulls missing images automatically. `setup` without arguments uses `POLY_DB`
-(default `postgres`). `setup all` prepares every engine. To change ports before starting,
-copy `.env.example` to `.env` if the file is absent.
+(default `postgres`). `setup all` prepares every engine. A single clone can serve all your projects.
+From the platform root, `./poly start` lets you resume a project or choose a lab. It creates a sibling directory
+with an independent Git repository. Change to the printed directory and open it in your IDE.
+The local `./poly` symlink runs this clone's script. No global installation is needed.
+
+To run `poly` in any folder, you can add an alias to your shell profile. For example, if the
+platform is in `~/projects/testsaregreen`, use `alias poly='"$HOME/projects/testsaregreen/poly"'`.
+A full path to the script also works, including from a subdirectory of your solution.
 
 ## Fix a running service
 
 ```bash
 ./poly start incidents/04
+cd ../stopped-by-a-migration
 ./poly reproduce
 ```
 
-The runner prints the path to your ticket and working copy in `solutions/incidents/`.
+The project contains the ticket in `README.md`, a copy of the API contract and your editable service.
 Edit that copy. Run `./poly app logs 2 -f` to follow the new release or `./poly app shell`
 to inspect PostgreSQL. `./poly check` builds and tests your changes. A failing step on the
 original service is expected. `./poly hint` gives one clue at a time.
@@ -40,11 +47,12 @@ After [setup](#setup), run these commands from the repository root.
 
 ```bash
 ./poly start social/01 postgres
+cd ../social
 ./poly db url
 ```
 
 Choose any language and connect to the printed database URL. Start your service at
-`http://localhost:8080` and return 200 for `GET /health`. See [profiles](../tracks/social/01-profiles/)
+the address printed by `./poly app url` and return 200 for `GET /health`. See [profiles](../tracks/social/01-profiles/)
 for the first contract. `mysql` and `mongo` are also available.
 
 ### Working through the contract
@@ -74,31 +82,61 @@ Step 3 The interest tree: At most 3 levels, path to the root, a move takes the s
 Each run repeats earlier steps and stops at the first failure. The runner loads the required reference data
 through your API before each step. Use `./poly check -v` for full requests and responses.
 
-`./poly watch` repeats checks on a service restart or code change. Press `r` to retry, `c` to commit or `q` to quit.
+`./poly watch` repeats checks on a service restart or code change. Press `r` to retry or `q` to quit.
 `./poly start` remembers your lab. Pass a different lab to check it directly, for example `./poly check social/02`.
 
 `./poly test social/01` runs all the contract tests at once. Save `./poly solve social/01` for the walkthrough
 and interview questions after your attempt.
 
-### Where to write code
-
-`solutions/` is ignored by the project repository. To keep your work in its own Git repository, run the following
-from the project root.
+### Switch between projects
 
 ```bash
-mkdir -p solutions
-git -C solutions init
+# From the platform clone
+./poly start social --dir ../social-go --remote git@example.org:me/social-go.git
+./poly start incidents/02 --dir ../counters
+./poly projects
+./poly status --project social-go
+./poly stop --project counters
+cd ../social-go
+./poly start social/02
+./poly check --all
 ```
 
-When a new step passes, `check` offers to commit your changes. You can keep separate implementations in
-subdirectories such as `solutions/social-postgres/`. To work elsewhere, set `POLY_SOLUTION_DIR` in `.env`.
-Automatic commits require that directory itself to be the root of your Git repository.
+Every command targets the nearest project in this working directory or an explicit `--project`
+(path, unique folder name or local ID). Each terminal can work on its own project.
+There is no global switch. The next Social stage shares this implementation's database and code.
+Use a separate `--dir` for a different implementation or incident. Starting another project leaves
+the first one running. Use `./poly stop` to free resources and `./poly start` to resume.
 
-### JetBrains
+The optional `--remote` only sets `origin` for a new local Git repository. Poly never stages, commits or pushes.
+To connect an existing application, run `poly init social` in its root using the alias or full path.
+It writes `poly.toml` and a local `.poly/id`. Keep `poly.toml` with your code and exclude `.poly/` from Git.
+New repositories already ignore the local ID and launcher. After cloning a solution, use the alias
+or full path to run `poly start` once. The new working copy gets an independent environment.
 
-Open the project root. The IDE can pick up `solutions/` as a second Git root. The `.run/` configurations
-cover `poly check`, `poly check -v`, `poly watch` and database commands. Click a failing Hurl path in the output
-to jump to the assertion.
+### What survives a restart
+
+`poly projects` lists the current stage, best score and Docker status even if a project is stopped.
+The state directory shown by `poly status` is `~/.poly/projects/<id>/`. It contains settings, hints,
+check attempts, imports, reports, logs and snapshots. Set `POLY_HOME` to choose a different base.
+Keep this directory and `.poly/id`. After renaming a working copy on the same filesystem, run
+`poly start` from its new location to refresh the link. If you move the platform itself, recreate
+the local launcher or use its new absolute path.
+
+Each working copy has its own Docker network, containers and persistent database and queue volumes.
+Cache and mock data are temporary. If a previously used database or queue volume disappears,
+Poly stops before creating an empty replacement. Check your Docker context and backups first.
+Use `./poly stop --wipe` only if you intend to delete all remaining volumes of that project.
+
+Back up your code, state and database separately before deleting
+a folder or Docker volume. Git alone cannot restore the database, measurements or uncommitted work.
+
+### Existing shared installations
+
+Original `solutions/`, `.env`, `.poly/` and `testsaregreen` volumes stay in place. Use
+`./poly --legacy status` and `./poly --legacy start incidents/02` from the platform clone to access them.
+Add `--legacy` to each old command. That mode still shares resources across labs. No previous database,
+uncommitted code or progress is automatically copied into a new project.
 
 ## Monitoring
 
@@ -108,23 +146,23 @@ through OpenTelemetry. See the [monitoring guide](../infra/monitoring/README.md)
 
 ## Commands
 
-Commands that change the running database or depend on a consistent dataset take a lock in `.poly/`.
+Commands that change the running database or depend on a consistent dataset take a per-project lock.
 While an import runs, a second import, a reset or a check in this workspace will stop with a message.
 Press `r` in `./poly watch` to retry after the import finishes.
 
 ```
 ./poly start <lab> [db]       start what the lab needs and show the task
-./poly stop [--wipe]         stop everything (data is kept; --wipe deletes it)
+./poly stop [--wipe]         stop this project, --wipe deletes its volumes
 ./poly status                what is running and how to connect
 ./poly setup [service|all]   prepare the environment (images of the chosen services or all)
 ./poly doctor                check the environment
-./poly uninstall             remove everything: containers, DB data, images (with confirmation)
+./poly uninstall             remove project Docker resources with confirmation
 ./poly db up|down|status|url|shell|reset|logs
 ./poly db down --wipe        delete only the running DB's volume (including incident databases on PostgreSQL)
 ./poly cache|queue up|down|url|shell|reset
 ./poly mock up|down|url|logs|mode|reset   mocks of external systems (push gateway, search cluster)
 ./poly monitor up|down|status   optional: Prometheus, Grafana, dashboards; --telemetry: traces and logs of your service
-./poly check [-v]            step by step: what is green, what is next, commit on a new green step
+./poly check [-v]            step by step: what is green, what is next
 ./poly check --all           this lab and all the labs before it: did anything break?
 ./poly import <lab>          send generated history to the import endpoints
 ./poly verify                check answers on imported data before and after load
@@ -141,10 +179,9 @@ Press `r` in `./poly watch` to retry after the import finishes.
 ```
 
 Something is wrong with the runner itself? `./poly --debug <command>` shows every command it runs; the same is always
-written to `.poly/log/poly.log`. More: [runner/README.md](../runner/README.md).
+written to `log/poly.log` in the project state directory. More: [runner/README.md](../runner/README.md).
 
-`./poly help` is the full reference. Settings (ports, default DB, the service URL) are in `.env`;
-the template is `.env.example`.
+`./poly help` is the full reference. For the shared legacy setup, see `.env.example`.
 
 ## How it is built
 
@@ -177,7 +214,11 @@ Individual incidents can enforce deadlines, database page budgets and recovery a
 
 ## Ports and access
 
-| What | Address | Setting in `.env` |
+Poly picks and remembers free ports at creation. These are the preferred defaults.
+To pin a port, set its environment variable before creating the project. Use `poly status`
+and `poly monitor status` to see the actual addresses. Application-specific `.env` files stay separate.
+
+| What | Preferred address | Environment variable |
 |---|---|---|
 | PostgreSQL | `127.0.0.1:15432` | `POLY_PG_PORT` |
 | MySQL | `127.0.0.1:13306` | `POLY_MYSQL_PORT` |
@@ -191,7 +232,7 @@ Individual incidents can enforce deadlines, database page budgets and recovery a
 | your service or first incident instance | `http://localhost:8080` | `POLY_APP_URL` |
 
 Login/password `polygon` / `polygon`, database `polygon`. One DB runs
-at a time (`./poly db up mysql` stops postgres); the data of each DB and queue is kept in its own volume between
+at a time per project (`./poly db up mysql` stops postgres); the data of each DB and queue is kept in its own volume between
 runs. The cache keeps nothing: it starts empty and evicts when full (64 MB).
 
 On Linux, test containers use `--network host`. On macOS/Windows they reach the service via
@@ -212,14 +253,14 @@ The runner’s `service` field identifies incidents. Other labs are grouped by t
 marks labs with load testing. An incident can optionally have custom copy, artwork or a sample run
 in `site/tickets.js` under its full lab ID.
 
-## Removing everything
+## Removing project infrastructure
 
 ```bash
-./poly uninstall                 # containers, volumes with DB data, network and polygon images (the size is shown before removing)
+./poly uninstall                 # containers, volumes with DB data, network and project images (the size is shown before removing)
 ./poly uninstall --keep-images   # only containers and data, keep images for a quick restart
 ```
 
-It shows the list and asks for confirmation (`--yes` skips it). It only touches what belongs to the polygon.
+It shows the list and asks for confirmation (`--yes` skips it). Run it in the target project. Other working copies keep their resources.
 Volumes must appear in the Compose configuration and carry the project's Compose label. An unlabelled volume
 from an older restore is kept. Back it up before moving its data to a Compose-managed volume.
 An image that another project's container uses is skipped. Delete the repo folder by hand.

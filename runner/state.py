@@ -7,7 +7,7 @@ import logging
 import os
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Optional
 
@@ -20,20 +20,51 @@ log = logging.getLogger("poly.state")
 
 # ── small facts: .poly/state, lines of key=value ──
 def recall(key: str) -> Optional[str]:
-    return _facts().get(key)
+    return facts(config.POLY_DIR).get(key)
 
 
 def remember(key: str, value: object) -> None:
+    _update({key: str(value)})
+
+
+def _update(changes: dict[str, str]) -> None:
     with _one_at_a_time():
-        facts = {**_facts(), key: str(value)}
-        write_whole(config.POLY_DIR / "state", "".join(f"{k}={v}\n" for k, v in facts.items()))
+        values = {**facts(config.POLY_DIR), **changes}
+        write_whole(config.POLY_DIR / "state", "".join(f"{k}={v}\n" for k, v in values.items()))
 
 
-def _facts() -> dict[str, str]:
-    file = config.POLY_DIR / "state"
+def facts(folder: Path) -> dict[str, str]:
+    file = folder / "state"
     if not file.exists():
         return {}
     return dict(line.split("=", 1) for line in file.read_text().splitlines() if "=" in line)
+
+
+@contextmanager
+def attempt(lab: labs.Lab) -> Iterator[dict[str, int]]:
+    """Check holds the workspace lock. A failed build must not inherit a previous pass."""
+    started = datetime.now(timezone.utc)
+    path = config.POLY_DIR / "checks" / lab.id / (started.strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+    key = f"attempt-{lab.id}"
+    record = {"lab": lab.id, "started": started.isoformat(), "total": len(lab.steps)}
+    write_json(path, {**record, "status": "incomplete"})
+    remember(key, "incomplete")
+    result: dict[str, int] = {}
+    try:
+        yield result
+    except BaseException as exc:
+        status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "error"
+        write_json(path, {**record, "status": status})
+        remember(key, status)
+        raise
+    passed = result["passed"]
+    score = f"{passed}/{len(lab.steps)}"
+    write_json(path, {**record, "passed": passed, "status": "passed" if passed == len(lab.steps) else "failed"})
+    values = {key: score, "last-check": f"{lab.id} {passed}"}
+    best = f"best-{lab.id}"
+    if passed >= int((recall(best) or "0").split("/")[0]):
+        values[best] = score
+    _update(values)
 
 
 def current_lab(text: Optional[str] = None) -> labs.Lab:

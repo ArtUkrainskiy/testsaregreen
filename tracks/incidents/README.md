@@ -14,11 +14,11 @@ and tests for the repair. Pick any ticket. You can start here without building t
 
 ```bash
 ./poly start incidents/04
+cd ../stopped-by-a-migration
 ./poly reproduce
 ```
 
-Read the ticket in `solutions/incidents/04-stopped-by-a-migration/README.md`. Edit the code in that
-folder. Starting the same ticket again keeps your files. It restores a missing README.
+Open the new project in your IDE. Read its `README.md` and edit the code alongside it. Use `./poly start` to resume.
 
 1. Reproduce the symptom. Inspect service logs with `./poly app logs -f` and open PostgreSQL with
    `./poly app shell`. For ticket 04, follow release 2.4 with `./poly app logs 2 -f`.
@@ -28,12 +28,11 @@ folder. Starting the same ticket again keeps your files. It restores a missing R
 
 ## Working with the service
 
-- **Your code.** `./poly app diff` compares your working copy with the starter. For a history of changes,
-  initialize a Git repository inside `solutions/` and commit the starter before editing it.
+- **Your code.** `./poly app diff` compares your working copy with the starter. You control Git in this repository.
 - **Your data.** Each incident has its own database. `./poly app reset` resets the data and keeps your code.
   The migration runner applies `migrations/*.sql` in filename order and skips files already applied.
   Ticket 04 starts each rollout from the pre-release database.
-- **Ports.** Stop your own service on 8080 first. Tickets 02 and 04 also use 18082 for the second instance.
+- **Ports.** Use `./poly status` to see the assigned ports for each instance.
   See [local settings](../../docs/local-guide.md#ports-and-access) to change ports.
 - **What counts.** You choose the implementation. The tests check API behavior, delivery and recovery,
   and some tickets also set limits on latency or database work.

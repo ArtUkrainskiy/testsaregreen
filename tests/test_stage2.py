@@ -568,11 +568,11 @@ class Setup(RunnerCase):
     def test_env_is_created_once(self):
         self.replace(config, "ENV_FILE", self.poly / ".env")
         self.poly.mkdir()
-        self.replace(environment, "doctor", lambda: 0)
-        environment.setup(["mysql"])
+        self.replace(environment, "doctor", lambda legacy: 0)
+        environment.setup(["mysql"], legacy=True)
         self.assertIn("POLY_DB=mysql\n", config.ENV_FILE.read_text())
         config.ENV_FILE.write_text("mine")
-        environment.setup([])
+        environment.setup([], legacy=True)
         self.assertEqual(config.ENV_FILE.read_text(), "mine")
 
 

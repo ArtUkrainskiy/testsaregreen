@@ -31,7 +31,7 @@
    - the service runs in two copies. Which repairs does that rule out?
    - you have repaired the code. What about the numbers that are wrong already, and the people who are twice in a list? In which order do you
      repair these?
-5. Repair it in `solutions/incidents/02-wrong-counters/`. Data is repaired by a migration, like the schema:
+5. Repair it in the working copy printed by `./poly start`. Data is repaired by a migration, like the schema:
    `migrations/003_….sql`.
 6. `./poly check`, `./poly reproduce`, then `./poly solve incidents/02`.
 
@@ -66,5 +66,5 @@ A migration that has been applied is not applied again. While you work on it: `.
 ```bash
 ./poly app shell                        # psql: find the wrong posts yourself, before you repair them
 ./poly app logs -f                      # the first copy; the second: ./poly app logs 2 -f
-curl -XPOST -H 'X-Viewer: user_5' localhost:8080/posts/<id>/likes       # the second copy listens on :18082
+curl -XPOST -H 'X-Viewer: user_5' "$(./poly app url)/posts/<id>/likes"       # use ./poly app url 2 for the second copy
 ```

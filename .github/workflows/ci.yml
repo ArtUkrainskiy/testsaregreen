@@ -48,7 +48,7 @@ jobs:
       - run: mypy --python-version 3.10 runner
       - name: OpenAPI contracts are valid
         run: openapi-spec-validator tracks/*/*/contract/openapi.yaml tracks/*/stage2/import.yaml
-      - run: shellcheck tests/smoke.sh tracks/incidents/02-wrong-counters/rollout/measure.sh
+      - run: shellcheck tests/smoke.sh tests/isolation.sh tracks/incidents/02-wrong-counters/rollout/measure.sh
 
   smoke:
     name: Real containers
@@ -57,6 +57,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: tests/smoke.sh
-      - name: The log of the runner
-        if: failure()
-        run: tail -n 300 .poly/log/poly.log
+      - run: tests/isolation.sh

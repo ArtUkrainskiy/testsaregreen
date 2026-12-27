@@ -1,6 +1,6 @@
 """An incident: a lab that comes with a service to repair.
 
-`./poly start` copies the service to solutions/. The runner builds it and runs it in a container of its own, so that it can
+`./poly start` creates a separate working copy of the service. The runner builds it and runs it in a container of its own, so that it can
 kill it, with a database of its own next to `polygon`. Some incidents run two copies, to show what a lock in the process is worth.
 
 In the incident of a release the learner's code is the next version: copy 1 is the one in production, which nobody can change any
@@ -23,15 +23,20 @@ from .console import note, ok, say
 from .errors import PolyError
 from .labs import Lab
 
-IMAGE = "testsaregreen-app"
-PRODUCTION_IMAGE = f"{IMAGE}-production"
-ANALYST = f"{docker.PROJECT}-analyst"
 MAX_COPIES = 2
 START_WITHIN = 300                   # seconds: the first start fills the database
 LOAD_LIMIT = 120
 
 
 # ── what lab.yaml says ──
+def app_image(production: bool = False) -> str:
+    return f"{docker.PROJECT}-app" + ("-production" if production else "")
+
+
+def analyst() -> str:
+    return f"{docker.PROJECT}-analyst"
+
+
 def database(lab: Lab) -> str:
     return lab.description.fields["database"]
 
@@ -55,7 +60,7 @@ def needs_push(lab: Lab) -> bool:
 # ── the code and the containers ──
 def code(lab: Lab) -> Path:
     """The learner's copy of the service."""
-    return config.settings.solutions / lab.id
+    return config.PROJECT_ROOT or config.settings.solutions / lab.id
 
 
 def container(copy: int) -> str:
@@ -77,7 +82,7 @@ def is_running(copy: int = 1) -> bool:
 
 def remove() -> None:
     """Removes the containers; nothing happens if there are none."""
-    shell.run(["docker", "rm", "-f", *(container(copy) for copy in range(1, MAX_COPIES + 1)), ANALYST], check=False)
+    shell.run(["docker", "rm", "-f", *(container(copy) for copy in range(1, MAX_COPIES + 1)), analyst()], check=False)
 
 
 def require(text: Optional[str] = None) -> Lab:
@@ -111,6 +116,8 @@ def _working_readme(lab: Lab) -> str:
 
 
 def copy_code(lab: Lab) -> None:
+    if config.PROJECT_ROOT:
+        return  # a user-owned repository, materialised just once by projects.create
     folder = code(lab)
     if not folder.exists():
         shutil.copytree(given_code(lab), folder)
@@ -130,13 +137,17 @@ def build_service(lab: Lab) -> str:
     return _build(folder)
 
 
-def deploy(lab: Lab, force: bool = False) -> None:
+def deploy(lab: Lab, force: bool = False, *, reset: bool = False) -> None:
     """Builds the service and (re)starts it, if the code has changed or it does not run."""
     image = build_service(lab)
+    if reset:
+        reset_database(lab)
+        note("the incident database was reset (your code is kept)")
     if is_release(lab):
         _deploy_production(lab)
         return
-    if not force and all(is_running(copy) and _image_of(container(copy)) == image for copy in range(1, copies(lab) + 1)):
+    if (not force and all(is_running(copy) and _image_of(container(copy)) == image for copy in range(1, copies(lab) + 1))
+            and (not config.PROJECT_ROOT or database(lab) in engines.postgres().databases("incident%"))):
         return
     remove()
     _require_port()
@@ -162,8 +173,9 @@ def _require_port() -> None:
                         "the incident's service runs there")
 
 
-def _build(folder: Path, image: str = IMAGE) -> str:
+def _build(folder: Path, image: str = "") -> str:
     """The id of the image. The output of the build is kept in .poly/app-build.log."""
+    image = image or app_image()
     result = shell.run(["docker", "build", "-t", image, str(folder)], check=False)
     log_file = config.POLY_DIR / "app-build.log"
     state.write_whole(log_file, result.out + result.err)
@@ -176,7 +188,7 @@ def _image_of(name: str) -> str:
     return shell.run(["docker", "inspect", "-f", "{{.Image}}", name]).out.strip()
 
 
-def _start(lab: Lab, copy: int, image: str = IMAGE, data: Optional[str] = None, restarts: int = 0) -> None:
+def _start(lab: Lab, copy: int, image: str = "", data: Optional[str] = None, restarts: int = 0) -> None:
     """data: another database than the incident's; restarts: how often Docker starts it again after it has failed."""
     shell.run([
         "docker", "run", "-d", "--init", "--name", container(copy),
@@ -188,7 +200,7 @@ def _start(lab: Lab, copy: int, image: str = IMAGE, data: Optional[str] = None, 
         "-e", "OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318", "-e", "OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
         "-e", f"OTEL_SERVICE_NAME=tag-{copy}",
         *(["--restart", f"on-failure:{restarts}"] if restarts else []),
-        image], what="the service does not start")
+        image or app_image()], what="the service does not start")
 
 
 def _wait(copy: int, within: int = START_WITHIN) -> bool:
@@ -256,10 +268,18 @@ def _before(lab: Lab) -> str:
 
 def _deploy_production(lab: Lab) -> None:
     """The version that people use, without the learner's release."""
-    image = _build(lab.path / lab.description.fields["production"], PRODUCTION_IMAGE)
-    if is_running(1) and _image_of(container(1)) == image and _before(lab) in engines.postgres().databases("incident%"):
-        return
-    _back_to_production(lab)
+    image = _build(lab.path / lab.description.fields["production"], app_image(production=True))
+    databases = engines.postgres().databases("incident%")
+    if database(lab) in databases and _before(lab) in databases:
+        if is_running(1) and _image_of(container(1)) == image:
+            return
+        # Resuming a project is independent of a rollout, which explicitly requests a fresh copy.
+        remove()
+        _require_port()
+        _start(lab, 1, image=app_image(production=True))
+        _require_answer(1)
+    else:
+        _back_to_production(lab)
     ok(f"production is running: {url(1)}  (your release: {config.short(code(lab))}, roll it out with ./poly reproduce)")
 
 
@@ -272,7 +292,7 @@ def _back_to_production(lab: Lab) -> None:
         _fill(lab)
     postgres.drop(database(lab))
     postgres.copy(_before(lab), database(lab))
-    _start(lab, 1, PRODUCTION_IMAGE)
+    _start(lab, 1, app_image(production=True))
     _require_answer(1)
 
 
@@ -282,7 +302,7 @@ def _fill(lab: Lab) -> None:
     postgres, unfinished = engines.postgres(), f"{database(lab)}_unfinished"
     postgres.drop(unfinished)
     postgres.create(unfinished)
-    _start(lab, 1, PRODUCTION_IMAGE, data=unfinished)
+    _start(lab, 1, app_image(production=True), data=unfinished)
     _require_answer(1)
     remove()
     postgres.psql("VACUUM ANALYZE", unfinished)      # or autovacuum does it later, in the middle of somebody's measurement
@@ -322,8 +342,8 @@ def _load_during_release(lab: Lab, mode: str) -> shell.Result:
         time.sleep(RELEASE_STARTS - REPORT_STARTS)
         tell(f"after {RELEASE_STARTS} s: your release starts next to the old version and migrates the database")
         _start(lab, 2, restarts=RELEASE_RESTARTS)
-        code = int(shell.run(["docker", "wait", k6.CONTAINER], timeout=LOAD_LIMIT).out)
-        lines = shell.run(["docker", "logs", k6.CONTAINER]).out.splitlines(keepends=True)
+        code = int(shell.run(["docker", "wait", k6.container()], timeout=LOAD_LIMIT).out)
+        lines = shell.run(["docker", "logs", k6.container()]).out.splitlines(keepends=True)
         writes = [line for line in lines if line.startswith("activity ")]
         out = "".join(line for line in lines if not line.startswith("activity "))
         problems = _report_problem() + ("" if _wait(2, RELEASE_WITHIN) else _release_is_down())
@@ -331,7 +351,7 @@ def _load_during_release(lab: Lab, mode: str) -> shell.Result:
             problems = _check_activity(writes)
     finally:
         k6.remove()
-        shell.run(["docker", "rm", "-f", ANALYST], check=False)
+        shell.run(["docker", "rm", "-f", analyst()], check=False)
     if mode == "check" and problems:
         code = code or 1
     return shell.Result(command, code, out, problems)
@@ -394,12 +414,12 @@ def _report(lab: Lab) -> list[str]:
     """Repeatable read: all the numbers of a report are from the same moment."""
     first = "BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM posts;"
     script = f"(echo '{first}'; sleep {REPORT_TAKES}; echo 'SELECT count(*) FROM comments; COMMIT;') | psql -v ON_ERROR_STOP=1 $DATABASE_URL"
-    return ["docker", "run", "-d", "--init", "--name", ANALYST, "--network", f"{docker.PROJECT}_default", "--memory", "64m",
+    return ["docker", "run", "-d", "--init", "--name", analyst(), "--network", f"{docker.PROJECT}_default", "--memory", "64m",
             "-e", f"DATABASE_URL=postgresql://polygon:polygon@postgres:5432/{database(lab)}?application_name=analytics",
             services.images([services.ALL["postgres"]])[0], "sh", "-c", script]
 
 
 def _report_problem() -> str:
-    if shell.run(["docker", "wait", ANALYST], timeout=LOAD_LIMIT).out.strip() == "0":
+    if shell.run(["docker", "wait", analyst()], timeout=LOAD_LIMIT).out.strip() == "0":
         return ""
-    return "the report of the analysts was cut off: " + shell.run(["docker", "logs", ANALYST], check=False).err.strip() + "\n"
+    return "the report of the analysts was cut off: " + shell.run(["docker", "logs", analyst()], check=False).err.strip() + "\n"

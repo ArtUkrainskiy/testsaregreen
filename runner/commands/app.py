@@ -48,9 +48,7 @@ def reset() -> None:
     lab = incident.require()
     docker.require()
     incident.require_services(lab)
-    incident.reset_database(lab)
-    note("the database is as it was before the incident (your code is kept)")
-    incident.deploy(lab)
+    incident.deploy(lab, reset=True)
 
 
 @state.exclusive_data()
@@ -59,6 +57,13 @@ def down() -> None:
     docker.require()
     incident.remove()
     ok("the service is stopped")
+
+
+def url(copy: int) -> None:
+    lab = state.current_lab()
+    if copy == 2 and (not lab.is_incident or (not incident.is_release(lab) and incident.copies(lab) < 2)):
+        raise PolyError(f"{lab.id} only has one application instance")
+    say(incident.url(copy))
 
 
 def logs(copy: int, follow: bool) -> int:
@@ -77,7 +82,11 @@ def diff() -> None:
     """What the learner has changed in the service."""
     lab = incident.require()
     folders = [str(incident.given_code(lab)), str(incident.code(lab))]
-    result = shell.run(["diff", "-ruN", "-x", "__pycache__", "-x", ".git", "-x", "README.md", *folders], check=False)
+    ignored = ["__pycache__", ".git", "README.md"]
+    if config.PROJECT_ROOT:
+        ignored += [".poly", "poly.toml", "poly", "contract", ".gitignore", ".dockerignore"]
+    options = [arg for name in ignored for arg in ("-x", name)]
+    result = shell.run(["diff", "-ruN", *options, *folders], check=False)
     if result.code > 1:              # 1 means "they differ"
         raise shell.CommandFailed(result)
     say(result.out.replace(f"{config.ROOT}/", "") or "nothing is changed yet")

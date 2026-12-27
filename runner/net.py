@@ -62,7 +62,8 @@ def require_app() -> None:
     """The learner's service answers: to us, and to the containers with the tests."""
     url = config.settings.app_url
     if not healthy(url):
-        raise PolyError(f"the app does not answer at {url}/health. Start it, or set POLY_APP_URL.")
+        action = "Start your service at the address from ./poly app url." if config.PROJECT_ROOT else "Start it, or set POLY_APP_URL."
+        raise PolyError(f"the app does not answer at {url}/health. {action}")
     inside = docker.container_url(url)
     probe = f"import urllib.request; urllib.request.urlopen('{inside}/health', timeout=3)"
     if not shell.run(docker.tool(docker.PYTHON_IMAGE, "python", "-I", "-c", probe, reach_host=True), check=False).ok:

@@ -11,7 +11,7 @@ from ..console import confirm, note, ok, say, warn
 from ..errors import PolyError
 
 
-def doctor() -> int:
+def doctor(legacy: bool = False) -> int:
     """0 if the polygon can work here."""
     problems = 0
     server = shell.run(["docker", "version", "-f", "{{.Server.Version}}"], check=False)
@@ -26,21 +26,31 @@ def doctor() -> int:
         warn("Docker Compose v2 is required (the 'docker compose' command)")
         problems += 1
     ok(f"Python {sys.version.split()[0]}")
+    if legacy or config.PROJECT_ROOT:
+        problems += _check_ports(legacy)
+    else:
+        note("Poly assigns free ports when you create a project")
+    if docker.has_image(docker.HURL_IMAGE):
+        ok("images are pulled")
+    else:
+        note("images are not pulled yet — './poly setup' pulls them in advance")
+    return 1 if problems else 0
+
+
+def _check_ports(legacy: bool) -> int:
     up, free = docker.running_services(), []
+    problems = 0
     for service in services.ALL.values():
         if service.name in up:
             ok(f"{service.name} is running on :{service.port}")
         elif net.port_busy(service.port):
-            warn(f"port {service.port} ({service.name}) is taken by another process — change {service.port_variable} in .env")
+            action = f"change {service.port_variable} in .env" if legacy else "free this project's port before starting it"
+            warn(f"port {service.port} ({service.name}) is taken by another process — {action}")
             problems += 1
         else:
             free.append(service.port)
     if free:
         ok(f"ports are free: {' '.join(map(str, free))}")
-    if docker.has_image(docker.HURL_IMAGE):
-        ok("images are pulled")
-    else:
-        note("images are not pulled yet — './poly setup' pulls them in advance")
     if net.port_busy(config.settings.app_port):
         ok(f"something is listening on {config.settings.app_url} (your service?)")
     else:
@@ -48,20 +58,20 @@ def doctor() -> int:
     return 1 if problems else 0
 
 
-def setup(names: Sequence[str]) -> None:
-    """Pulls the images in advance and creates .env."""
+def setup(names: Sequence[str], legacy: bool = False) -> None:
+    """Pre-pull images. Only the original shared setup uses the platform .env."""
     if "all" in names:
         chosen = list(services.ALL.values())
     else:
         chosen = [services.ALL[name] for name in names] or [services.default(services.DB)]
-    if doctor() != 0:
+    if doctor(legacy) != 0:
         raise PolyError("fix the problems above and run again")
     note(f"pulling images: {' '.join(service.name for service in chosen)} + test tools")
     for image in dict.fromkeys([*services.images(chosen), docker.HURL_IMAGE, docker.PYTHON_IMAGE]):
         shell.run(["docker", "pull", "-q", image], what=f"failed to pull {image}")
         ok(image)
     engine = next((service.name for service in chosen if service.kind == services.DB and service.name in names), config.settings.db)
-    if not config.ENV_FILE.exists():
+    if legacy and not config.ENV_FILE.exists():
         example = config.ENV_EXAMPLE.read_text()
         config.ENV_FILE.write_text(re.sub(r"^POLY_DB=.*$", f"POLY_DB={engine}", example, flags=re.MULTILINE))
         ok(f"created .env (default DB: {engine})")
@@ -83,14 +93,14 @@ def uninstall(keep_images: bool, yes: bool) -> None:
     networks = docker.lines("network", "ls", "--filter", ours, "--format", "{{.Name}}")
     images = [] if keep_images else _removable_images()
     if not (containers or volumes or networks or images):
-        ok("nothing to remove — testsaregreen is already cleaned up")
+        ok(f"nothing to remove — {docker.PROJECT} is already cleaned up")
         return
     say("Will be removed:")
     for title, names in (("containers", containers), ("volumes (ALL DB data, the queue's too)", volumes), ("networks", networks),
                          (f"images ({_size(images)})", images)):
         if names:
             say(f"  {title}: {' '.join(names)}")
-    say("Untouched: the repo folder, .env, solutions/ and other Docker projects.")
+    say("Kept: your files, local progress and other Docker projects.")
     for name in ("data", "snapshots", "runs"):
         folder = config.POLY_DIR / name
         if folder.is_dir():
@@ -106,12 +116,13 @@ def uninstall(keep_images: bool, yes: bool) -> None:
         removed = _remove(volume, ["docker", "volume", "rm"], [volume])
         done.append(removed)
         if removed:
+            services.forget_volume(volume)
             state.forget_import(service.name for service in services.ALL.values() if service.volume == volume)
     done.append(_remove("networks", ["docker", "network", "rm"], networks))
     done.append(_remove("images", ["docker", "rmi"], images))
     if not all(done):
         raise PolyError("not everything was removed (see above)")
-    ok("done. To start again: ./poly setup")
+    ok("done. To start again: ./poly start")
 
 
 def _remove(what: str, command: list[str], names: list[str]) -> bool:
@@ -129,8 +140,10 @@ def _remove(what: str, command: list[str], names: list[str]) -> bool:
 def _removable_images() -> list[str]:
     """The images of the polygon that are here and that no container of somebody else uses."""
     removable = []
-    for image in [*services.images(services.ALL.values()), *monitoring.images(), docker.HURL_IMAGE, docker.PYTHON_IMAGE, docker.K6_IMAGE, incident.IMAGE,
-                  incident.PRODUCTION_IMAGE]:
+    candidates = [incident.app_image(), incident.app_image(production=True)]
+    if not config.PROJECT_ROOT:
+        candidates.extend([*services.images(services.ALL.values()), *monitoring.images(), docker.HURL_IMAGE, docker.PYTHON_IMAGE, docker.K6_IMAGE])
+    for image in candidates:
         if not docker.has_image(image) or image in removable:
             continue
         users = docker.lines("ps", "-a", "--filter", f"ancestor={image}", "--format", '{{.Names}}\t{{.Label "com.docker.compose.project"}}')

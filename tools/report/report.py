@@ -140,7 +140,7 @@ def text(run, steps, db, dock, meta, other=None, warnings=None):
             a = o["all"]
             L.append(f"  {name:<28}{a['cpu_avg']:>7}{a['cpu_max']:>7}"
                      + "".join(f"{o['steps'].get(n, '-'):>14}" for n in names) + f"  {a['mem_last']}")
-        k6 = dock.get("poly-k6")
+        k6 = next((value for name, value in dock.items() if name.endswith("-k6")), None)
         if k6 and k6["all"]["cpu_max"] >= 0.9 * 100 * float(re.search(r"cpus=([\d.]+)", str(meta.get("k6", "cpus=0.5"))).group(1)):
             L.append("  !! k6 reached its CPU limit: part of the latency and the drops may be k6's, not your service's")
     return "\n".join(L) + "\n"

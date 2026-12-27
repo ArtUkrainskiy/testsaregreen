@@ -211,7 +211,7 @@ def _container_statistics(file: Path) -> Iterator[None]:
 def _sample(file: Path, watched: list[str], done: threading.Event) -> None:
     while not done.wait(1):          # a pause between the samples: never a busy loop
         try:
-            generator = [k6.CONTAINER] if docker.is_up(k6.CONTAINER) else []
+            generator = [k6.container()] if docker.is_up(k6.container()) else []
             rows = docker.lines("stats", "--no-stream", "--format", "{{.Name}},{{.CPUPerc}},{{.MemUsage}}", *watched, *generator)
         except PolyError:            # k6 was removed between the two commands
             continue

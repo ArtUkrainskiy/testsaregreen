@@ -8,12 +8,13 @@ import logging
 import platform
 import shlex
 import signal
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Container, NoReturn, Optional, Sequence
 
 from . import config, log, services
-from .commands import app, check, environment, history, infra, lab, load, snapshot, start, watch
+from .commands import app, check, environment, history, infra, lab, load, projects, snapshot, start, watch
 from .console import error, say
 from .errors import PolyError, Terminated, UsageError
 from .services import CACHE, DB, MOCK, QUEUE
@@ -33,20 +34,27 @@ class Parser(argparse.ArgumentParser):
 
 
 def main(arguments: Sequence[str]) -> int:
+    logger.addHandler(logging.NullHandler())  # until the project and its log directory are known
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, _terminated)
-    log.start(config.settings.debug or "--debug" in arguments[:1])
-    logger.info("=== ./poly %s  (Python %s, %s)", shlex.join(arguments), platform.python_version(), platform.platform())
     started = time.monotonic()
-    code = _run(arguments)
+    code = _run(arguments, prepare=True)
     logger.info("=== exit %d, %.1f s", code, time.monotonic() - started)
     return code
 
 
-def _run(arguments: Sequence[str]) -> int:
+def _run(arguments: Sequence[str], *, prepare: bool = False) -> int:
     """Runs the command. All errors end here: one the user can act on is a sentence, any other is a bug with a traceback in the log."""
     try:
         parsed = parse(arguments)
+        if prepare and not parsed.show_help:
+            try:
+                projects.prepare(parsed)
+            except OSError as e:
+                raise PolyError(str(e)) from e
+            log.start(config.settings.debug or parsed.debug)
+            shown = [parsed.command or "help"] if getattr(parsed, "remote", None) else arguments
+            logger.info("=== ./poly %s  (Python %s, %s)", shlex.join(shown), platform.python_version(), platform.platform())
         run = _help if parsed.show_help else parsed.run      # `poly --help db reset` must not reset anything
         return run(parsed) or 0
     except UsageError as e:
@@ -73,11 +81,17 @@ def _terminated(*_) -> NoReturn:
 
 
 def parse(arguments: Sequence[str]) -> argparse.Namespace:
+    selector = Parser(add_help=False)
+    selector.add_argument("--project")
+    selector.add_argument("--legacy", action="store_true")
+    target, arguments = selector.parse_known_args(arguments)
+    if target.project is not None and not target.project.strip():
+        raise UsageError("--project requires a name, ID or path")
     parser, commands = _build_parser()
     command = next((word for word in arguments if not word.startswith("-")), None)
     if command and command not in commands:      # argparse would print all the names there are
         raise UsageError(f"unknown command: {command}. See: ./poly help")
-    return parser.parse_args(arguments)
+    return parser.parse_args(arguments, namespace=target)
 
 
 # ── the commands ──
@@ -87,7 +101,7 @@ def _build_parser() -> tuple[Parser, Container[str]]:
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("-h", "--help", action="store_true", dest="show_help")
     parser.set_defaults(run=_help)
-    commands = parser.add_subparsers(metavar="<command>")
+    commands = parser.add_subparsers(metavar="<command>", dest="command")
     _command(commands, "help", _help)
     _getting_started(commands)
     _infrastructure(commands)
@@ -97,7 +111,11 @@ def _build_parser() -> tuple[Parser, Container[str]]:
     return parser, commands.choices
 
 
-def _help(_: argparse.Namespace) -> None:
+def _help(args: argparse.Namespace) -> None:
+    if args.command is None and not args.show_help and sys.stdin.isatty():
+        projects.list_all()
+        say("Run poly start to continue or pick a new lab. See poly help for all commands.")
+        return
     say(HELP.read_text().rstrip())
 
 
@@ -120,13 +138,17 @@ def _group(commands, name: str):
 
 
 def _getting_started(commands) -> None:
-    p = _command(commands, "start", lambda a: start.start(a.words))
-    p.add_argument("words", nargs="+", metavar="<lab> [service]")
+    _command(commands, "projects", lambda _: projects.list_all())
+    for name in ("start", "init"):
+        p = _command(commands, name, lambda a: projects.init() if a.command == "init" else start.start(a.words))
+        p.add_argument("words", nargs="*", metavar="<lab> [service]")
+        p.add_argument("--dir", dest="directory", help="working directory for this independent project")
+        p.add_argument("--remote", help="set origin on a new Git repository without pushing")
     p = _command(commands, "stop", lambda a: start.stop(a.wipe))
     p.add_argument("--wipe", action="store_true")
     _command(commands, "status", lambda _: start.status())
-    _command(commands, "doctor", lambda _: environment.doctor())
-    p = _command(commands, "setup", lambda a: environment.setup(a.services))
+    _command(commands, "doctor", lambda a: environment.doctor(a.legacy))
+    p = _command(commands, "setup", lambda a: environment.setup(a.services, a.legacy))
     p.add_argument("services", nargs="*", type=_one_of([*services.ALL, "all"]), metavar="service|all")
     p = _command(commands, "uninstall", lambda a: environment.uninstall(a.keep_images, a.yes))
     p.add_argument("--keep-images", action="store_true")
@@ -173,12 +195,11 @@ def _broker(commands, kind: str) -> None:
 
 def _lab_work(commands) -> None:
     _command(commands, "labs", lambda _: lab.show_labs())
-    p = _command(commands, "check", lambda a: check.check(a.lab, a.verbose, a.commit, a.all))
+    p = _command(commands, "check", lambda a: check.check(a.lab, a.verbose, a.all))
     p.add_argument("lab", nargs="?")
     p.add_argument("--all", action="store_true", help="this lab and every lab before it")
     p.add_argument("-v", dest="verbose", action="store_true", help="full requests and responses")
-    p.add_argument("--no-commit", dest="commit", action="store_const", const=check.NO, default=check.ASK)
-    p.add_argument("--yes", "-y", dest="commit", action="store_const", const=check.YES, help="commit without asking")
+    p.add_argument("--no-commit", action="store_true", help=argparse.SUPPRESS)
     p = _command(commands, "watch", lambda a: watch.watch(a.lab))
     p.add_argument("lab", nargs="?")
     p = _command(commands, "seed", lambda a: check.seed(a.lab, a.files))
@@ -207,6 +228,8 @@ def _incidents(commands) -> None:
     add("down", lambda _: app.down())
     add("shell", lambda _: app.console())
     add("diff", lambda _: app.diff())
+    p = add("url", lambda a: app.url(a.copy))
+    p.add_argument("copy", nargs="?", type=int, choices=(1, 2), default=1)
     p = add("logs", lambda a: app.logs(a.copy, a.follow))
     p.add_argument("copy", nargs="?", type=int, choices=(1, 2), default=1)
     p.add_argument("-f", dest="follow", action="store_true")
@@ -214,18 +237,18 @@ def _incidents(commands) -> None:
 
 def _stage_2(commands) -> None:
     p = _command(commands, "data", lambda a: history.data(a.lab, a.scale, a.seed, a.force))
-    p.add_argument("lab")
+    p.add_argument("lab", nargs="?")
     _dataset(p, history.DEFAULT_SCALE, history.DEFAULT_SEED)
     p.add_argument("--force", action="store_true", help="generate it again")
     p = _command(commands, "import", lambda a: history.import_(a.lab, a.scale, a.seed, a.jobs))
-    p.add_argument("lab")
+    p.add_argument("lab", nargs="?")
     _dataset(p, history.DEFAULT_SCALE, history.DEFAULT_SEED)
     p.add_argument("--jobs", type=int, default=4, help="batches sent at the same time, 1..16")
     _command(commands, "verify", lambda _: history.verify())
     _snapshots(commands)
     p = _command(commands, "load", lambda a: load.load(
         a.lab, load.Plan(a.rates, a.step, a.warmup, a.load_seed), a.scale, a.seed, a.label))
-    p.add_argument("lab")
+    p.add_argument("lab", nargs="?")
     _dataset(p, None, None)          # by default: what is imported
     p.add_argument("--rates", default="10,20,40", help="requests per second, step by step")
     p.add_argument("--step", default="30s", help="how long a step is")

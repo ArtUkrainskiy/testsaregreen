@@ -74,7 +74,10 @@ def last() -> Run:
 def find(text: str) -> Run:
     """A run by its folder, its name (20261211-103000) or a part of the name."""
     if text and Path(text).is_dir():
-        return Run(Path(text).resolve())
+        path = Path(text).resolve()
+        if path.parent.parent != _root().resolve() or not (path / "meta.json").is_file():
+            raise PolyError("select a run from this project: ./poly report list")
+        return Run(path)
     found = [run for run in all_runs() if text and text in run.name]
     if not found:
         raise PolyError(f"no run '{text}'. See: ./poly report list")

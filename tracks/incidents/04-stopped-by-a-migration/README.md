@@ -22,15 +22,15 @@
 
 ## What to do
 
-1. `./poly start incidents/04`: version 2.3 serves people on port 8080. Then `./poly reproduce`: a working day, with your release in the middle of it.
-2. While it runs, look at the database. Best on a dashboard (`./poly monitor up`, then http://localhost:13000/d/postgres) or in `./poly app shell`:
+1. `./poly start incidents/04`: version 2.3 serves people at the address from `./poly app url`. Then `./poly reproduce`: a working day, with your release in the middle of it.
+2. While it runs, look at the database. Best on a dashboard (`./poly monitor up`, then open the PostgreSQL dashboard at the URL it prints) or in `./poly app shell`:
    who waits, for what, and **who is the first one in the queue**? `pg_blocking_pids(pid)` next to `pg_stat_activity` tells you.
 3. Answer before you write code:
    - the report only reads, and so do most people. Why do they wait for each other?
    - it is 11:06, and you are on call. What do you stop, and how, so that people can work again? Try it during a `./poly reproduce`;
    - the `ALTER TABLE` takes 2 ms. What else does the migration do, and which locks does it hold meanwhile?
    - 2.3 and 2.4 run side by side for a while. What does 2.3 do with a schema that it does not know?
-4. Read [the promises](contract/openapi.yaml) and repair the release in `solutions/incidents/04-stopped-by-a-migration/`.
+4. Read [the promises](contract/openapi.yaml) and repair the release in the working copy printed by `./poly start`.
 5. `./poly check`, `./poly reproduce`, then `./poly solve incidents/04`.
 
 ## The service
@@ -42,8 +42,7 @@ tag/posts.py                         posts, likes, comments, and the new GET /po
 tag/users.py, tag/main.py            profiles; HTTP: routes, errors, the access log
 ```
 
-400,000 posts, 800,000 comments. What is new in 2.4:
-`diff -ru -x README.md tracks/incidents/04-stopped-by-a-migration/production solutions/incidents/04-stopped-by-a-migration`.
+400,000 posts, 800,000 comments. Version 2.4 adds the active posts endpoint and a migration. Compare your changes with the initial release candidate using `./poly app diff`.
 
 You may change everything in 2.4 except the API, the way it migrates included: several files, another `migrate()`, work after the start. You cannot change
 2.3 (`production/`): it is what runs, and it has to go on until the last person has left it. The report belongs to somebody else: it may not be cut off.
@@ -65,7 +64,7 @@ commented on during the load. This includes posts that a client publishes and th
 ## Useful commands
 
 ```bash
-./poly app restart      # your release on a quiet night: a fresh database, 2.3 on :8080, 2.4 on :18082
+./poly app restart      # your release on a quiet night: a fresh database, use ./poly status for both URLs
 ./poly app logs 2 -f    # the log of 2.4 (without the 2: of 2.3)
 ./poly app shell        # psql
 ```

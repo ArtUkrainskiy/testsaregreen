@@ -21,7 +21,7 @@
 #   push      http://127.0.0.1:18090/push       (a mock push gateway, tools/mocks/push.py)
 #   search    http://127.0.0.1:18091/docs       (a mock search cluster, tools/mocks/search.py)
 #
-# Data is kept in named volumes `testsaregreen-*` (it survives a restart).
+# Data is kept in named volumes per Compose project (it survives a restart).
 # Wipe it with `./poly db reset` (drops and recreates the database) or
 # `./poly db down --wipe` (removes the volume).
 
@@ -319,14 +319,14 @@ services:
 
 volumes:
   pg-data:
-    name: testsaregreen-pg-data
+    name: ${COMPOSE_PROJECT_NAME:-testsaregreen}-pg-data
   mysql-data:
-    name: testsaregreen-mysql-data
+    name: ${COMPOSE_PROJECT_NAME:-testsaregreen}-mysql-data
   mongo-data:
-    name: testsaregreen-mongo-data
+    name: ${COMPOSE_PROJECT_NAME:-testsaregreen}-mongo-data
   redpanda-data:
-    name: testsaregreen-redpanda-data
+    name: ${COMPOSE_PROJECT_NAME:-testsaregreen}-redpanda-data
   prometheus-data:
-    name: testsaregreen-prometheus-data
+    name: ${COMPOSE_PROJECT_NAME:-testsaregreen}-prometheus-data
   grafana-data:
-    name: testsaregreen-grafana-data
+    name: ${COMPOSE_PROJECT_NAME:-testsaregreen}-grafana-data

@@ -1,7 +1,7 @@
 # The runner
 
 `./poly <command>` is a small Python script that calls this package. Python 3.9+, the standard library only. It starts containers,
-runs the tests and keeps some state in `.poly/`; the heavy work is done by tools in containers (`tools/`, Hurl, k6).
+runs the tests and keeps state in `~/.poly/projects/<id>/` (the state directory abbreviated below as `.poly/`); the heavy work is done by tools in containers (`tools/`, Hurl, k6).
 
 ## Something went wrong
 
@@ -46,7 +46,7 @@ From the top to the bottom; a module uses only those below it, or beside it.
 | `incident.py` | the service of an incident: build, deploy, kill, load |
 | `monitoring.py` | Prometheus, Grafana, the exporter that follows the DB |
 | `runs.py` | the folders of the load runs, and the report |
-| `solution.py` | the commits in `solutions/` |
+| `workspace.py`, `commands/projects.py` | working copies, local state, port allocation and Docker namespaces |
 | `state.py` | what is remembered between commands |
 | `engines.py` | what differs between PostgreSQL, MySQL and MongoDB |
 | `k6.py`, `volumes.py` | the load generator with its limits; volumes to archives and back |
@@ -104,6 +104,6 @@ was run and in which order. The volume copies and `shell.py` are tested with rea
 | `test_basics.py` | settings, the log, starting programs, the state |
 | `test_labs.py` | `lab.yaml`, the groups of tests, the real labs are in order |
 | `test_cli.py` | every command line, every way a command can end |
-| `test_check.py` | steps, commits, watch, incidents, services |
+| `test_check.py` | steps, watch, incidents, services |
 | `test_stage2.py` | import, snapshots, load, uninstall: failures and Ctrl+C included |
 | `test_checkers.py` | the tools: `verify`, the comparison of reports, the push mock |

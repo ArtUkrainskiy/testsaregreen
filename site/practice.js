@@ -10,7 +10,7 @@
       ...lab,
       number,
       url: base + lab.id,
-      command: `./poly start ${track}/${number}`,
+      command: `./poly start ${track}/${number}\ncd ../${lab.incident ? slug.slice(number.length + 1) : track}`,
     };
     if (lab.incident) {
       incidents.push(entry);

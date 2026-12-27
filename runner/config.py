@@ -7,7 +7,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, MutableMapping
+from typing import Mapping, MutableMapping, Optional
 from urllib.parse import urlsplit
 
 from .errors import PolyError
@@ -95,13 +95,14 @@ def port_number(variable: str, value: str) -> int:
     return int(value)
 
 
-apply_env_file(ENV_FILE, os.environ)
+# CLI startup selects a working copy before dispatch. Only --legacy reads ROOT/.env.
+PROJECT_ROOT: Optional[Path] = None
 settings = Settings.read(os.environ)
 
 
 def short(path: Path) -> str:
     """A path as the user sees it: relative to the repo, if it is inside."""
     try:
-        return str(path.relative_to(ROOT))
+        return str(path.relative_to(PROJECT_ROOT or ROOT))
     except ValueError:
         return str(path)

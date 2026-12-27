@@ -1,6 +1,15 @@
 poly — short for polygon, the practice ground: the runner of testsaregreen
 
-First session (choose one):
+Projects:
+  poly projects                       list independent working copies, progress and services
+  poly start                          resume here, or choose a project or lab from the menu
+  poly start <lab> --dir <path>       create a project, or resume that working copy
+  poly start <lab> --remote <url>     set origin on a new repository without pushing
+  poly init social                    attach the service in this directory
+  poly <command> --project <path>     target one project by path or unique name
+  poly --legacy <command>             use the original shared workspace and its .env
+
+First session (cd to the printed project folder before the next command):
   poly start incidents/04             repair a live migration, then run `poly reproduce`
   poly start social/01                build your own service, then run `poly check`
   poly labs                           browse all available tasks
@@ -8,12 +17,12 @@ First session (choose one):
 Getting started:
   poly start <lab> [postgres|mysql|mongo] [valkey] [redpanda]
                                       one command: start what the lab needs and show what to do
-  poly stop [--wipe]                  stop everything (data is kept unless --wipe)
+  poly stop [--wipe]                  stop this project (data is kept unless --wipe)
   poly setup [<service>...|all]       check the environment and pull images of the chosen services
                                       (default: $POLY_DB) + tools; `poly start` pulls the rest
   poly doctor                         check Docker, ports and the service
   poly uninstall [--keep-images] [--yes]
-                                      remove everything: containers, DB data, images
+                                      remove this project’s Docker resources after confirmation
 
 Status:
   poly status                         what is running (DB, cache, queue) and how to connect
@@ -48,15 +57,15 @@ Monitoring (optional, next to any lab; about 0.5 GB of memory, with telemetry 0.
   poly monitor status|down            the addresses; stop it (the history and your dashboards are kept)
 
 Working on a lab (the lab is remembered by `poly start`):
-  poly check [lab] [-v] [--no-commit] run the lab's steps in order, stop at the first red one,
-                                      offer to commit when a new step turns green
+  poly check [lab] [-v]               run the steps up to the first failure. Git stays untouched.
   poly check [lab] --all              this lab and every lab before it (they share one service)
   poly watch [lab]                    keep checking: re-run on service restart or code change
-                                      ([r] re-run, [c] commit, [q] quit)
+                                      ([r] re-run, [q] quit)
 
 Incidents (tracks/incidents: a ready-made service with a problem; `poly start incidents/04`):
   poly reproduce                      show the problem: people use the app while something goes wrong
   poly app restart|logs [2] [-f]|shell  the service: rebuild and restart, its log, psql in its database
+  poly app url [2]                    print the assigned application URL for this project
   poly app diff|reset|down            your changes; the data as before the incident (code kept); stop it
   poly hint                           the next hint
 
@@ -68,7 +77,7 @@ Labs:
 
 Stage 2 (volume and load, see the lab's README):
   poly data <lab> [--scale s|m|l] [--seed N] [--force]
-                                      generate the history of the lab's theme (cached in .poly/data)
+                                      generate the history of the lab's theme (cached in the project state directory)
   poly import <lab> [--scale s|m|l] [--seed N] [--jobs N]
                                       send it to YOUR service through POST /import/... (resumes if interrupted)
   poly verify                         compare the answers of your service with the imported data (read only);
@@ -84,7 +93,7 @@ Stage 2 (volume and load, see the lab's README):
 
 Something went wrong:
   poly --debug <command>              show every command it runs, its exit code and time (also: POLY_DEBUG=1)
-  .poly/log/poly.log                  the same, always written; how the runner is built: runner/README.md
+  ~/.poly/projects/<id>/log/poly.log  this project’s log. See poly status for the path.
 
 <lab> can be given in full or in part: social/01-profiles, social/01, 01-profiles.
-App URL: $POLY_APP_URL (default http://localhost:8080).
+Ports are allocated at project creation. See poly status for addresses.

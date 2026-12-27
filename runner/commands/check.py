@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import re
-import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Iterator, Optional, Sequence
 
-from .. import config, docker, incident, labs, net, services, shell, solution, state, testing
-from ..console import BOLD, DIM, GREEN, RED, YELLOW, confirm, note, ok, say, styled, warn
+from .. import config, docker, incident, labs, net, services, shell, state, testing
+from ..console import BOLD, DIM, GREEN, RED, YELLOW, note, ok, say, styled, warn
 from ..errors import PolyError
 from ..labs import Lab, Step
 from . import infra
-
-ASK, YES, NO = "ask", "yes", "no"    # commit a new green step?
 
 
 @dataclass(frozen=True)
@@ -24,15 +21,15 @@ class Progress:
 
 # ── poly check ──
 @state.exclusive_data()
-def check(name: Optional[str], verbose: bool = False, commit: str = ASK, everything: bool = False) -> int:
+def check(name: Optional[str], verbose: bool = False, everything: bool = False) -> int:
     lab = state.current_lab(name)
     docker.require()
     if everything:
-        return _check_all(lab, verbose, commit)
-    return 0 if check_lab(lab, verbose, commit) else 1
+        return _check_all(lab, verbose)
+    return 0 if check_lab(lab, verbose) else 1
 
 
-def _check_all(last: Lab, verbose: bool, commit: str) -> int:
+def _check_all(last: Lab, verbose: bool) -> int:
     """The labs share one service: every lab of the theme up to this one."""
     if last.is_incident:
         raise PolyError("every incident has a service of its own: ./poly check without --all")
@@ -44,7 +41,7 @@ def _check_all(last: Lab, verbose: bool, commit: str) -> int:
         if kind in needed and not services.running(kind):
             warn(f"a lab before this one asks for a {kind} and none is running: if your service uses it, ./poly {kind} up")
     for lab in last.up_to_here():
-        if not check_lab(lab, verbose, commit):
+        if not check_lab(lab, verbose):
             return 1
         say()
     ok(f"every lab up to {last.id} is green")
@@ -67,19 +64,17 @@ def _prepared(lab: Lab) -> Iterator[None]:
             infra.heal(mock)
 
 
-def check_lab(lab: Lab, verbose: bool, commit: str) -> bool:
-    """Runs the steps up to the first red one, and offers to commit a new green one."""
-    with _prepared(lab):
+def check_lab(lab: Lab, verbose: bool) -> bool:
+    """Runs the steps up to the first red one, and records the best result per lab."""
+    with state.attempt(lab) as result, _prepared(lab):
         engine = services.running(services.DB)
         title = lab.description.fields.get("title", "")
         say(f"{styled(lab.id, BOLD)} {title} · db {engine.name if engine else 'not running'} · service {config.settings.app_url}\n")
         progress = _walk(lab, engine, verbose)
+        result["passed"] = progress.passed
     say()
-    state.remember("last-check", f"{lab.id} {progress.passed}")
     if progress.problem is not None:
         _explain(lab.steps[progress.passed], progress, verbose)
-    if progress.passed:
-        _offer_commit(lab, progress.passed, commit)
     if progress.problem is None:
         _congratulate(lab)
     return progress.problem is None
@@ -150,27 +145,6 @@ def _congratulate(lab: Lab) -> None:
     ok(f"all {len(lab.steps)} steps are green: stage 1 of {lab.id} is done. Walkthrough: ./poly solve {lab.id}")
     if lab.load_script.exists():
         note(f"then stage 2, volume and load: {config.short(lab.path)}/README.md")
-
-
-def _offer_commit(lab: Lab, passed: int, commit: str) -> None:
-    if commit == NO:
-        return
-    folder = solution.repo()
-    if not folder:
-        say(styled('no git repo in solutions/ — steps are not committed (README: "Where to write code")', DIM))
-        return
-    if passed <= solution.committed_step(folder, lab):
-        return
-    if commit == ASK:
-        if not sys.stdin.isatty():
-            return
-        if not confirm(f'{styled(f"Step {passed} passed.", GREEN)} Commit "{solution.message(lab, passed)}"?', default=True):
-            say("not committed")
-            return
-    try:
-        solution.commit_step(folder, lab, passed)
-    except PolyError as e:           # no user.name, a hook: the step is green all the same
-        warn(f"not committed: {e}")
 
 
 # ── poly test, poly seed ──

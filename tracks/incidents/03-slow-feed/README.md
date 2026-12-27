@@ -25,7 +25,7 @@
    costs per call and in total.
 3. Is the colleague right about muting? Find evidence for or against it, not an opinion.
 4. Before every repair, write down which number will change and by how much. Repair one thing, measure, then the next one.
-5. Repair it in `solutions/incidents/03-slow-feed/`: indexes in a migration (`migrations/003_….sql`), queries in the code.
+5. Repair it in the working copy printed by `./poly start`: indexes in a migration (`migrations/003_….sql`), queries in the code.
 6. `./poly check`, then `./poly solve incidents/03`.
 
 ## Ask the database
@@ -45,7 +45,7 @@ ORDER BY total_exec_time DESC LIMIT 5;
 `EXPLAIN (ANALYZE, BUFFERS) …` shows what one statement does. `./poly db logs` has the plans of everything slower than 200 ms, with the real
 parameters.
 
-Readers to try (`curl -H 'X-Viewer: user_6001' localhost:8080/feed`):
+Readers to try (`curl -H 'X-Viewer: user_6001' "$(./poly app url)/feed"`):
 
 | Who | Follows |
 |---|---|

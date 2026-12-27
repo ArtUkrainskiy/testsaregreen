@@ -57,10 +57,12 @@ def has_telemetry() -> bool:
 def start(telemetry: bool) -> None:
     profiles = ["monitoring", *(["telemetry"] if telemetry else [])]
     names = [*METRICS, *(TELEMETRY if telemetry else ())]
+    if config.PROJECT_ROOT:
+        docker.check_volumes()
     note(f"starting {', '.join(names)}")
     # attached: the first start pulls the images, the user sees the progress. --force-recreate: they read their configuration only once
     if shell.attached(docker.compose(profiles, "up", "-d", "--force-recreate", *names)) != 0:
-        raise PolyError("the monitoring did not start (docker compose says why above). A port is taken? They are in .env")
+        raise PolyError("the monitoring did not start (docker compose says why above). Check the assigned ports in poly status.")
     _watch_the_running_db()
     for page in (PROMETHEUS_PAGE, GRAFANA, *([JAEGER, OTLP] if telemetry else [])):
         _wait(page)

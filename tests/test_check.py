@@ -1,14 +1,13 @@
 """poly check, the steps, races, commits, watch"""
 import os
 import re
-import subprocess
 from datetime import datetime, timezone
 from unittest.mock import patch
 from urllib.parse import unquote
 
 from support import GATEWAY_INCIDENT, LIKES, RunnerCase, net, services, shell, state
 
-from runner import engines, incident, labs, solution, testing
+from runner import engines, incident, labs, testing
 from runner.commands import app, check, infra, start, watch
 from runner.errors import PolyError
 
@@ -32,13 +31,13 @@ class Steps(RunnerCase):
         self.shell.on(HURL, out=GREEN)
 
     def test_all_green(self):
-        self.assertEqual(check.check(LIKES.id, commit=check.NO), 0)
+        self.assertEqual(check.check(LIKES.id), 0)
         self.assertIn(f"all {len(LIKES.steps)} steps are green", self.printed())
         self.assertEqual(state.recall("last-check"), f"{LIKES.id} {len(LIKES.steps)}")
 
     def test_stops_at_the_first_red_step(self):
         self.shell.on("10-likes.hurl", out=RED, code=4)
-        self.assertEqual(check.check(LIKES.id, commit=check.NO), 1)
+        self.assertEqual(check.check(LIKES.id), 1)
         text = self.printed()
         self.assertEqual(text.count("← you are here"), 1)
         self.assertIn("tracks/social/04-likes/tests/stage1/10-likes.hurl:7:6", text)
@@ -49,7 +48,7 @@ class Steps(RunnerCase):
 
     def test_tests_that_send_nothing_are_not_green(self):
         self.shell.on(HURL, out="Executed files:    1\nExecuted requests: 0 (0.0/s)\n")
-        self.assertEqual(check.check(LIKES.id, commit=check.NO), 1)
+        self.assertEqual(check.check(LIKES.id), 1)
         self.assertIn("have sent no request", self.printed())
 
     def test_no_service_no_db(self):
@@ -137,61 +136,6 @@ class Values(RunnerCase):
                 used = set(re.findall(r"\{\{\s*(\w+)", text))
                 self.assertLessEqual({name for name in used if name.startswith(("ago_", "in_"))}, known, file)
                 self.assertLessEqual(used - captured - known - {"newUuid", "newDate"}, set(), file)
-
-
-class Commits(RunnerCase):
-    """With a real git repo."""
-
-    def setUp(self):
-        real = shell._execute
-        super().setUp()
-        self.replace(shell, "_execute", real)
-        self.solutions.mkdir()
-        for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-            before = os.environ.get(name)
-            os.environ[name] = "test@example.com"
-            self.addCleanup(lambda n=name, b=before: os.environ.pop(n) if b is None else os.environ.update({n: b}))
-        subprocess.run(["git", "init", "-q", str(self.solutions)], check=True)
-
-    def test_a_subfolder_cannot_commit_the_parent_repository(self):
-        from dataclasses import replace
-        from runner import config
-        nested = self.solutions / "nested"
-        nested.mkdir()
-        self.replace(config, "settings", replace(config.settings, solutions=nested))
-        (self.solutions / "unrelated.txt").write_text("staged")
-        (nested / "app.py").touch()
-        git = ["git", "-C", str(self.solutions)]
-        subprocess.run([*git, "add", "unrelated.txt"], check=True)
-        self.assertIsNone(solution.repo())
-        check._offer_commit(LIKES, 1, check.YES)
-        self.assertEqual(subprocess.check_output([*git, "diff", "--cached", "--name-only"]), b"unrelated.txt\n")
-        self.assertEqual(solution.committed_step(self.solutions, LIKES), 0)
-
-    def test_steps(self):
-        folder = solution.repo()
-        self.assertEqual(folder, self.solutions)
-        self.assertEqual(solution.committed_step(folder, LIKES), 0)
-        (self.solutions / "app.py").write_text("1")
-        check._offer_commit(LIKES, 2, check.YES)
-        check._offer_commit(LIKES, 1, check.YES)                   # a step that is behind is not committed again
-        self.assertEqual(solution.committed_step(folder, LIKES), 2)
-        subjects = subprocess.run(["git", "-C", str(folder), "log", "--format=%s"], capture_output=True, text=True).stdout
-        self.assertEqual(subjects, f"social/04-likes · step 2/{len(LIKES.steps)} {LIKES.steps[1].id} ✓\n")
-
-    def test_a_refused_commit_is_only_a_warning(self):
-        hook = self.solutions / ".git" / "hooks" / "pre-commit"
-        hook.parent.mkdir(exist_ok=True)
-        hook.write_text("#!/bin/sh\necho style >&2; exit 1\n")
-        hook.chmod(0o755)
-        (self.solutions / "app.py").write_text("1")
-        check._offer_commit(LIKES, 1, check.YES)
-        self.assertRegex(self.printed(), "not committed: .*\n.*style")
-
-    def test_work_in_progress(self):
-        self.assertFalse(solution.commit_wip(self.solutions, LIKES))
-        (self.solutions / "app.py").write_text("1")
-        self.assertTrue(solution.commit_wip(self.solutions, LIKES))
 
 
 class Watch(RunnerCase):
@@ -412,11 +356,11 @@ class Release(RunnerCase):
     def test_test_rebuilds_before_touching_the_database(self):
         self.shell.on(HURL, out=GREEN)
         self.assertEqual(check.test(self.lab.id), 0)
-        build = f"docker build -t {incident.IMAGE} {incident.code(self.lab)}"
+        build = f"docker build -t {incident.app_image()} {incident.code(self.lab)}"
         self.assertLess(self.shell.position(build), self.shell.position("DROP DATABASE"))
 
     def test_test_build_failure_cannot_run_a_stale_release(self):
-        self.shell.on(f"docker build -t {incident.IMAGE} ", code=1)
+        self.shell.on(f"docker build -t {incident.app_image()} ", code=1)
         with self.assertRaises(PolyError):
             check.test(self.lab.id)
         self.assertFalse(self.shell.ran("DROP DATABASE"))
@@ -431,17 +375,23 @@ class Release(RunnerCase):
 
         app.restart()
 
-        build = f"docker build -t {incident.IMAGE} {folder}"
+        build = f"docker build -t {incident.app_image()} {folder}"
         self.assertIn(build, self.shell.commands)
         self.assertLess(self.shell.position(build), self.shell.position("DROP DATABASE"))
         run = next(cmd for cmd in self.shell.commands if "--name testsaregreen-app-2" in cmd)
-        self.assertEqual(run.split()[-1], incident.IMAGE)
+        self.assertEqual(run.split()[-1], incident.app_image())
 
     def test_a_database_that_is_not_complete_is_not_used(self):
         self.shell.on("SELECT datname", out="incident_04_unfinished\n")
         incident.deploy(self.lab)
         self.assertLess(self.shell.position("DROP DATABASE IF EXISTS incident_04_unfinished"), self.shell.position("RENAME TO incident_04_before"))
         self.assertLess(self.shell.position("RENAME TO incident_04_before"), self.shell.position("TEMPLATE incident_04_before"))
+
+    def test_resume_release_preserves_the_working_database(self):
+        self.shell.on("SELECT datname", out="incident_04_before\nincident_04\n")
+        incident.deploy(self.lab)
+        self.assertTrue(self.shell.ran("--name testsaregreen-app-1"))
+        self.assertFalse(self.shell.ran("DROP DATABASE"))
 
     def test_every_rollout_begins_with_the_data_from_before(self):
         self.assertEqual(incident.roll_out(self.lab), "")
@@ -459,12 +409,12 @@ class Release(RunnerCase):
 
     def test_the_load(self):
         self.assertTrue(incident.load(self.lab, "check").ok)
-        places = [self.shell.position(text) for text in ("--name poly-k6", f"--name {incident.ANALYST}", "--name testsaregreen-app-2", "docker wait poly-k6")]
+        places = [self.shell.position(text) for text in ("--name poly-k6", f"--name {incident.analyst()}", "--name testsaregreen-app-2", "docker wait poly-k6")]
         self.assertEqual(places, sorted(places))
 
     def test_the_report_must_not_be_cut_off(self):
-        self.shell.on(f"docker wait {incident.ANALYST}", out="2\n")
-        self.shell.on(f"docker logs {incident.ANALYST}", err="terminating connection\n")
+        self.shell.on(f"docker wait {incident.analyst()}", out="2\n")
+        self.shell.on(f"docker logs {incident.analyst()}", err="terminating connection\n")
         result = incident.load(self.lab, "check")
         self.assertFalse(result.ok)
         self.assertIn("the report of the analysts was cut off: terminating connection", result.err)
@@ -477,7 +427,7 @@ class Release(RunnerCase):
         with self.assertRaises(KeyboardInterrupt):
             incident.load(self.lab, "check")
         self.assertIn("docker rm -f poly-k6", self.shell.commands[-2])
-        self.assertIn(incident.ANALYST, self.shell.commands[-1])
+        self.assertIn(incident.analyst(), self.shell.commands[-1])
 
 
 class Services(RunnerCase):

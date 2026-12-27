@@ -11,23 +11,24 @@ Built for mid-level through staff software engineers practicing system design, s
 
 Release 2.4 passes the contract tests on a quiet database. During the day, an analyst runs a report while 2.3 is still taking writes. Eight seconds into the exercise, 2.4 starts. Suddenly even requests to 2.3 time out. **What would you stop first?**
 
-You need Git, Docker with Compose v2 and Python 3.9+ (WSL2 on Windows). The Python service, PostgreSQL, test tools and data come with the [ticket](tracks/incidents/04-stopped-by-a-migration/). Keep ports 8080, 18082 and 15432 free or [change them](docs/local-guide.md#ports-and-access).
+You need Git, Docker with Compose v2 and Python 3.9+ (WSL2 on Windows). The Python service, PostgreSQL, test tools and data come with the [ticket](tracks/incidents/04-stopped-by-a-migration/). Poly assigns [local ports](docs/local-guide.md#ports-and-access) to each project.
 
 ```bash
 git clone https://github.com/ArtUkrainskiy/testsaregreen.git
 cd testsaregreen
 ./poly start incidents/04
+cd ../stopped-by-a-migration
 ./poly reproduce
 ```
 
 1. **Observe the failure.** Watch the 60-second run. In another terminal, use `./poly app shell` to inspect PostgreSQL while requests are stuck. Record who is waiting for whom.
-2. **Repair the release.** Open `solutions/incidents/04-stopped-by-a-migration/README.md` and edit the code next to it. Leave the running 2.3 code alone. `./poly hint` gives one clue at a time.
+2. **Repair the release.** Open `README.md` in the new project and edit the code next to it. Leave the running 2.3 code alone. `./poly hint` gives one clue at a time.
 3. **Prove it.** Run `./poly check` to rebuild and test. The report must finish, requests must succeed with p99 under one second, and 2.4 must see writes made through 2.3.
 4. **Compare.** Run `./poly reproduce` again. Then read `./poly solve incidents/04` for the walkthrough and interview questions. Run `./poly stop` to shut down the containers and keep your data.
 
 ## Choose an incident by the skill you want to practice
 
-Each ticket stands alone. Run `./poly labs` for the full catalog. To try one of these examples, run its start command from the repository root, then `./poly reproduce`.
+Each ticket stands alone. Run `./poly labs` for the full catalog. To try one of these examples, run its start command from the platform root, change to the printed project folder and run `./poly reproduce`.
 
 | Skill | What users see | Start |
 | --- | --- | --- |
@@ -41,10 +42,11 @@ Each ticket stands alone. Run `./poly labs` for the full catalog. To try one of 
 In [a series of connected labs](tracks/social/) you build the backend of **#TAG**, a photo-sharing service. Start with profiles and an HTTP contract. Later, a block must change what a reader sees in their feed, and a spike in likes must leave the counts correct. Earlier decisions carry over.
 
 ```bash
-./poly start social/01 postgres
+./poly start social/01 postgres  # from the platform root
+cd ../social
 ```
 
-Write your service in any language using PostgreSQL, MySQL or MongoDB. Return HTTP 200 from `GET /health` on port 8080, then run `./poly check`. Use `./poly check --all` as the service grows.
+Write your service in any language using PostgreSQL, MySQL or MongoDB. Return HTTP 200 from `GET /health` at the address shown by `./poly start`, then run `./poly check`. Use `./poly check --all` as the service grows.
 
 **Measure a design change.** In labs 02–04, implement the import API and load generated history. The [posts lab](tracks/social/02-posts/) starts with 50,000 users and over 420,000 posts. Compare two designs on the same snapshot with k6, then verify the answers again. The reports show the cost of your choices on your machine.
 
@@ -56,5 +58,5 @@ Pick one [incident](tracks/incidents/#interview-practice) and keep the walkthrou
 
 - [Local guide](docs/local-guide.md) covers commands, editor setup, ports, data and cleanup. `./poly help` lists every command.
 - [Monitoring](infra/monitoring/) includes Prometheus and Grafana. Add OpenTelemetry to your service to follow a request across components.
-- [Runner](runner/) explains how the checks work. [Lab definitions](tracks/) contain the tickets, API contracts, fixtures and tests. Your work stays in `solutions/`, ignored by Git.
+- [Runner](runner/) explains how the checks work. [Lab definitions](tracks/) contain the tickets, API contracts, fixtures and tests. Your work lives in separate Git repositories. Use `./poly projects` to find them. [Switch projects or access the old shared setup](docs/local-guide.md#switch-between-projects).
 - [Tests](tests/) cover the harness. Run `python3 -m unittest discover tests` and `./poly lint` after changing it.

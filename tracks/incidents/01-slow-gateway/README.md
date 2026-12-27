@@ -34,7 +34,7 @@ You are the next one on call. The provider will be slow again, and it will be do
      of them still break?
    - the process can die at any line. Where is the push at that moment?
    - the gateway has delivered the push, but its answer did not reach you. What now?
-4. Repair the service in `solutions/incidents/01-slow-gateway/`.
+4. Repair the service in the working copy printed by `./poly start`.
 5. `./poly check`, then `./poly reproduce` again and compare the tables.
 6. `./poly solve incidents/01`.
 
@@ -71,5 +71,5 @@ The first step is green from the start: it is there to stay green. Step 4 kills 
 ./poly mock mode '{"delay_ms": 6000}'               # break it yourself: slow …
 ./poly mock mode '{"down": true}'                   # … or down
 ./poly mock mode '{}'                               # healthy
-curl -XPOST -H 'X-Viewer: user_5' localhost:8080/posts/<id>/likes
+curl -XPOST -H 'X-Viewer: user_5' "$(./poly app url)/posts/<id>/likes"
 ```

@@ -20,14 +20,14 @@ collections it lives in is up to you.**
      (b) find the whole subtree, (c) move a subtree to another parent?
    - where do you keep the **order** of the user's languages?
 3. Write the service in any language. Requirements:
-   - listens on `http://localhost:8080` (or set `POLY_APP_URL`), answers `GET /health`;
+   - listens on the address printed by `./poly app url`, answers `GET /health`;
    - connection string: `./poly db url`.
 4. Go step by step with `./poly check` (or keep `./poly watch` open). Make a step green, commit, take the next one.
    The reference data is loaded **through your API** right before the step that needs it
    (`PUT /countries/{code}`, `PUT /languages/{code}`, `POST /interests`).
 5. When all steps are green — `./poly solve social/01`.
 
-Where to put your code: your own git repo in `solutions/` (see the root README, "Where to write code").
+Use the separate Git repository printed by `./poly start social`. Keep the same working copy for the next stage.
 
 ## Steps
 

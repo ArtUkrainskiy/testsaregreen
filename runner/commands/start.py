@@ -41,6 +41,7 @@ def _start_lab(lab: Lab, chosen: dict) -> None:
         if mock.name in lab.requires:
             services.start(mock)
             started.append(mock)
+    state.remember("engine", started[0].name)
     state.remember("lab", lab.id)
     monitoring.follow()
     _explain_lab(lab, started)
@@ -74,11 +75,11 @@ def _start_incident(lab: Lab) -> None:
     if incident.needs_push(lab):
         services.start(services.ALL["push"])
     incident.copy_code(lab)
-    state.remember("lab", lab.id)
     incident.deploy(lab)
+    state.remember("lab", lab.id)
     monitoring.follow()
-    folder = config.short(lab.path)
     working = config.short(incident.code(lab))
+    folder = working if config.PROJECT_ROOT else config.short(lab.path)
     second = f" and {incident.url(2)} (two copies)" if incident.copies(lab) > 1 else ""
     say(f"\n{styled(lab.heading, BOLD)}  ({lab.id})\n")
     if incident.is_release(lab):
@@ -113,6 +114,11 @@ def stop(wipe: bool) -> None:
 
 
 def status() -> None:
+    lab = state.current_lab() if config.PROJECT_ROOT else None
+    if lab:
+        say(f"{config.PROJECT_ROOT} · {lab.id}")
+        say(f"state  {config.POLY_DIR}")
+        say(f"best   {state.recall('best-' + lab.id) or '—'}   last attempt: {state.recall('attempt-' + lab.id) or '—'}")
     docker.require()
     up = docker.running_services()
     if not any(name in up for name in services.ALL):
@@ -122,4 +128,9 @@ def status() -> None:
             say(f"{service.kind:<6} {service.name:<10} {services.health(up[service.name]):<9} {service.address}")
     if monitoring.PROMETHEUS in up:
         say(f"monitor  {monitoring.grafana()}  (./poly monitor status)")
-    say(f"app    {config.settings.app_url}")
+    if lab and lab.is_incident:
+        instances = 2 if incident.is_release(lab) else incident.copies(lab)
+        for copy in range(1, instances + 1):
+            say(f"app {copy}  {incident.url(copy)}  {'running' if incident.is_running(copy) else 'stopped'}")
+    else:
+        say(f"app    {config.settings.app_url} (your service)")

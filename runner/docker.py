@@ -16,8 +16,12 @@ PYTHON_IMAGE = "python:3.12-slim"
 HURL_IMAGE = "ghcr.io/orange-opensource/hurl:7.1.0"
 K6_IMAGE = "grafana/k6:2.4.0"
 
-_OURS = f"label=com.docker.compose.project={PROJECT}"
+
 _SERVICE = '{{.Label "com.docker.compose.service"}}'
+
+
+def project_filter() -> str:
+    return f"label=com.docker.compose.project={PROJECT}"
 
 
 def require() -> None:
@@ -34,17 +38,26 @@ def lines(*arguments: str) -> list[str]:
 def compose(profiles: Sequence[str], *arguments: str) -> list[str]:
     """A `docker compose` command. A service belongs to the profile of its own name: without it compose does not see it."""
     flags = [flag for name in profiles for flag in ("--profile", name)]
-    return ["docker", "compose", "--project-name", PROJECT, "-f", str(config.COMPOSE_FILE), *flags, *arguments]
+    return ["docker", "compose", "--project-name", PROJECT, "--env-file", os.devnull, "-f", str(config.COMPOSE_FILE), *flags, *arguments]
 
 
 def project_volumes() -> list[str]:
     """Only volumes carrying our Compose label, even if another volume shares the prefix."""
-    return lines("volume", "ls", "-q", "--filter", _OURS)
+    return lines("volume", "ls", "-q", "--filter", project_filter())
+
+
+def check_volumes() -> set[str]:
+    """Compose can reuse explicitly named volumes. Refuse a name collision with a different owner."""
+    owned = set(project_volumes())
+    existing = set(lines("volume", "ls", "-q", "--filter", f"name=^{PROJECT}-"))
+    if foreign := existing - owned:
+        raise PolyError(f"cannot confirm that {', '.join(sorted(foreign))} belongs to {PROJECT}")
+    return owned
 
 
 def running_services() -> dict[str, str]:
     """{service: container} of what is running now."""
-    rows = lines("ps", "--filter", _OURS, "--format", _SERVICE + "\t{{.Names}}")
+    rows = lines("ps", "--filter", project_filter(), "--format", _SERVICE + "\t{{.Names}}")
     return dict(reversed([row.split("\t", 1) for row in rows]))      # the first one wins, as `docker ps` sorts them
 
 

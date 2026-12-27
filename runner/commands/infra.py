@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Optional, Sequence
 
-from .. import config, docker, engines, monitoring, net, services, shell, state
+from .. import config, docker, engines, incident, monitoring, net, services, shell, state
 from ..console import note, ok, say, warn
 from ..errors import PolyError
 from ..services import CACHE, DB, MOCK, Service
@@ -16,6 +16,8 @@ def up(kind: str, name: Optional[str]) -> None:
     service = services.ALL[name] if name else services.default(kind)
     services.start(service)
     if kind == DB:
+        if config.PROJECT_ROOT:
+            state.remember("engine", service.name)
         monitoring.follow()
     say(f"   Console:  ./poly {kind} shell")
 
@@ -55,9 +57,12 @@ def db_down(wipe: bool) -> None:
     engine = active[0]
     if wipe and engine.volume not in docker.project_volumes():
         raise PolyError(f"cannot confirm that {engine.volume} belongs to {docker.PROJECT}")
+    if config.PROJECT_ROOT and state.current_lab().is_incident:
+        incident.remove()
     services.remove(engine)
     if wipe:
         shell.run(["docker", "volume", "rm", str(engine.volume)], what=f"cannot delete the data of {engine.name}")
+        services.forget_volume(str(engine.volume))
         state.forget_import([engine.name])
     ok(f"{engine.name} stopped, data {'deleted' if wipe else 'kept'}")
 
@@ -108,9 +113,12 @@ def broker_reset(kind: str) -> None:
     if kind == CACHE:
         flush(service)
     else:                                       # a queue has no "forget everything": a new volume
+        if service.volume not in docker.project_volumes():
+            raise PolyError(f"cannot confirm that {service.volume} belongs to {docker.PROJECT}")
         note(f"recreating {service.name} with no data")
         services.remove(service)
         shell.run(["docker", "volume", "rm", "-f", str(service.volume)], what=f"cannot delete the data of {service.name}")
+        services.forget_volume(str(service.volume))
         services.start_and_wait(service)
     ok(f"{service.name} is empty")
 
