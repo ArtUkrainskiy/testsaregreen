@@ -28,7 +28,6 @@ class Progress:
 def check(name: Optional[str], verbose: bool = False, everything: bool = False) -> int:
     lab = state.current_lab(name)
     if everything:
-        docker.require()
         return _check_all(lab, verbose)
     return 0 if check_lab(lab, verbose) else 1
 
@@ -37,6 +36,12 @@ def _check_all(last: Lab, verbose: bool) -> int:
     """The labs share one service: every lab of the theme up to this one."""
     if last.is_incident:
         raise PolyError("every incident has a service of its own: ./poly check without --all")
+    try:
+        docker.require()
+    except PolyError:
+        with state.attempt(last) as result:
+            result.update({"reason": "docker", "summary": "Docker is unavailable. No tests ran in this series."})
+            raise
     needed = {name for lab in last.up_to_here() for name in lab.requires}         # `poly start` has started what the last one needs
     for mock in services.of_kind(services.MOCK):
         if mock.name in needed and not services.is_running(mock):

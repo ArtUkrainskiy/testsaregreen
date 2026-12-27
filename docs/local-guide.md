@@ -256,11 +256,15 @@ tracks/<theme>/<lab>/
 ```
 
 The social track checks your service over HTTP. In labs 02–04 you can also import history, run k6 and compare reports.
-Restoring a snapshot selects its database engine for the next start. Resetting the queue invalidates
-the restored state used by `report --compare`. Restore the same snapshot before each comparable run.
+Restoring a snapshot checks project ports before replacing data, selects the restored database engine
+for the next start and updates monitoring. With a running queue, save and restore the DB and queue together
+before each comparable run. `report --compare` warns if either run lacks a matching pair.
 
-`load` checks the dataset manifest against the recorded import before sampling any keys. Generator
-version 6 records the change to #TAG media URLs. If you regenerated older files and the fingerprints
+`load` requires a recorded, completed import and checks its manifest before sampling keys. If the Docker
+volume differs, Poly preserves the record and stops. Check your Docker context or restore the matching
+snapshot. Seeds such as `01` and `1` identify the same dataset. Existing imports keep their original paths.
+
+Generator version 6 records the change to #TAG media URLs. If you regenerated older files and the fingerprints
 differ, restore the files used for the import or make a new import in a clean database. Keep a snapshot
 before replacing data you need.
 

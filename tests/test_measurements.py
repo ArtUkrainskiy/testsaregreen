@@ -48,6 +48,14 @@ class Measurements(RunnerCase):
         self.assertNotIn("below", slow.text())
         self.assertIsNone(slow.compared(first[0]).previous)
 
+    def test_page_budget_is_not_rounded_down(self):
+        lab = labs.find("incidents/03")
+        for total, passes in ((30000, True), (30001, False)):
+            with patch.object(engines.Postgres, "pages_read", side_effect=[0, total]):
+                result = testing.run_step(lab, lab.steps[1], "run", [])
+            self.assertEqual(result.passed, passes)
+            self.assertEqual(result.measures[0].value, total / 3)
+
     def test_page_budget_reported_even_on_success(self):
         lab = labs.find("incidents/03")
         with patch.object(engines.Postgres, "pages_read", side_effect=[100, 3100]):

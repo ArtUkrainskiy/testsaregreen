@@ -15,6 +15,17 @@ from runner import docker, log, net
 from runner.errors import PolyError, Terminated
 
 
+class Timestamps(unittest.TestCase):
+    def test_fractional_seconds_on_every_supported_python(self):
+        for fraction, micros in (("", 0), (".5", 500000), (".01", 10000), (".123456789", 123456)):
+            stamp = net.timestamp(f"2026-01-02T03:04:10{fraction}Z")
+            self.assertEqual(stamp.microsecond, micros)
+            self.assertEqual(stamp, net.timestamp(f"2026-01-02T05:04:10{fraction}+02:00"))
+        for suffix in ("", ".5", ".Z", ".1234567890Z"):
+            with self.assertRaises(ValueError):
+                net.timestamp("2026-01-02T03:04:10" + suffix)
+
+
 class Settings(unittest.TestCase):
     def test_env_file(self):
         text = '# POLY_DB=no\nPOLY_DB=mysql\nexport X=1\nOTHER=1\nPOLY_APP_URL="http://localhost:3000/"\n broken\n'
@@ -179,10 +190,12 @@ class State(RunnerCase):
         self.imported("mysql")
         self.assertEqual(state.imported(POSTGRES), this)
 
-    def test_an_import_dies_with_its_volume(self):
+    def test_another_volume_does_not_destroy_import_progress(self):
         this = self.imported(volume="created-0")
-        self.assertIsNone(state.imported(POSTGRES))
-        self.assertFalse(this.file.exists())
+        before = this.file.read_bytes()
+        with self.assertRaisesRegex(PolyError, "created-0.*created-1"):
+            state.imported(POSTGRES)
+        self.assertEqual(this.file.read_bytes(), before)
 
     def test_a_docker_that_fails_does_not_look_like_a_volume_that_is_gone(self):
         this = self.imported()

@@ -60,8 +60,8 @@ Steps 1 and 2 each start with a fresh copy of the database from before the relea
 | 3 | versions | posts and comments through 2.3 while 2.4 runs: 2.4 knows them |
 
 2.4 may take its time: it has to answer two minutes after the load at the latest. If its process ends with an error it is started again, up to 10 times, as an
-orchestrator does it. Once 2.4 answers, the runner checks the IDs and timestamps of every acknowledged publication and comment
-and the last activity of each affected post. Some clients publish and then comment twice through 2.3.
+orchestrator does it. Once 2.4 answers, the runner reads acknowledged posts and comments through both versions.
+It checks IDs, timestamps, authors, text, comment counts on new posts and last activity through 2.4. Some clients publish and then comment twice through 2.3.
 The runner retries mismatches for five seconds and finishes the first round of reads even on a slow machine.
 
 ## Useful commands

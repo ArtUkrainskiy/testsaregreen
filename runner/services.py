@@ -92,12 +92,17 @@ def need(kind: str) -> Service:
 
 
 # ── start and stop ──
+def require_port(service: Service) -> None:
+    if config.PROJECT_ROOT and net.port_busy(service.port) and not is_running(service):
+        raise PolyError(f"port {service.port} assigned to {service.name} is already in use. "
+                        "Check poly projects and free the port before retrying.")
+
+
 def start(service: Service, *, address: Optional[str] = None) -> None:
     """Starts a service and waits until it works. Another one of its kind is stopped first."""
     other = running(service.kind) if service.kind != MOCK else None
-    if config.PROJECT_ROOT and other != service and net.port_busy(service.port) and not is_running(service):
-        raise PolyError(f"port {service.port} assigned to {service.name} is already in use. "
-                        "Check poly projects and free the port before retrying.")
+    if other != service:
+        require_port(service)
     if other and other != service:
         note(f"stopping {other.name} (one {service.kind} at a time)")
         stop(other)

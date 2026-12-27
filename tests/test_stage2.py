@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from support import LIKES, POSTGRES, RunnerCase, config, services, shell, state
+from support import LIKES, POSTGRES, RunnerCase, config, net, services, shell, state
 
 from runner import docker, runs, volumes
 from runner.commands import environment, history, infra, load, snapshot, watch
@@ -108,6 +108,11 @@ class Snapshots(RunnerCase):
         super().setUp()
         self.shell.up = {"postgres"}
         self.this = self.imported()
+
+        def occupied(port):
+            return port == config.settings.app_port or any(services.ALL[n].port == port for n in self.shell.up if n in services.ALL)
+
+        self.replace(net, "port_busy", occupied)
         self.replace(volumes, "size_kb", lambda volume: 1)
         self.steps: list = []
         self.replace(volumes, "save", self.step("save", lambda volume, archive: archive.write_bytes(b"data")))
@@ -174,13 +179,35 @@ class Snapshots(RunnerCase):
         self.assertEqual(state.imported(POSTGRES), self.this)      # T0 and the fingerprint came back with the data
         self.assertTrue(state.restored_mark("postgres").read_text().startswith("x (20"))
 
+    def test_busy_target_port_stops_restore_before_data_or_services_change(self):
+        self.replace(config, "PROJECT_ROOT", self.solutions)
+        self.shell.up.add("redpanda")
+        snapshot.save("both")
+        self.shell.up = {"mysql"}
+        for target in (POSTGRES, services.ALL["redpanda"]):
+            self.steps.clear()
+            busy = mock.patch.object(net, "port_busy", lambda port, taken=target.port: port == taken)
+            with busy, self.assertRaisesRegex(PolyError, "already in use"):
+                snapshot.restore("both")
+            self.assertEqual(self.steps, [])
+            self.assertEqual(self.shell.up, {"mysql"})
+
+    def test_legacy_seed_paths_are_preserved_across_restore(self):
+        legacy = state.Import(state.Dataset("social", "s", "01"), "postgres")
+        self.this.file.rename(legacy.file)
+        self.this.dataset.folder.rename(legacy.dataset.folder)
+        snapshot.save("legacy")
+        snapshot.restore("legacy")
+        self.assertEqual(load._what_is_imported(LIKES, "s", "1"), legacy)
+        self.assertEqual(legacy.read()["dataset"], "s:1")
+
     def test_restore_selects_the_engine_for_the_next_start(self):
         snapshot.save("pg")
-        self.shell.up = {"mysql"}
+        self.shell.up = {"mysql", "prometheus", "mysql-exporter"}
         state.remember("engine", "mysql")
         snapshot.restore("pg")
         self.assertEqual(state.recall("engine"), "postgres")
-        self.assertEqual(self.shell.up, {"postgres"})
+        self.assertEqual(self.shell.up, {"postgres", "prometheus", "postgres-exporter"})
 
     def test_queue_reset_invalidates_the_restored_pair(self):
         self.shell.up.add("redpanda")
@@ -514,6 +541,20 @@ class Load(RunnerCase):
         load.load(LIKES.id, PLAN)
         meta = runs.last().meta
         self.assertEqual((meta["queue"], meta["queue_snapshot"]), ("redpanda", "both"))
+        self.assertIsNone(state.restored_snapshot(services.ALL["redpanda"]))
+
+    def test_load_requires_matching_volume_and_preserves_progress(self):
+        self.this.update(volume="another-volume")
+        before = self.this.file.read_bytes()
+        for run in (history.verify, lambda: load.load(LIKES.id, PLAN)):
+            with self.assertRaisesRegex(PolyError, "different volume"):
+                run()
+            self.assertEqual(self.this.file.read_bytes(), before)
+        self.this.file.unlink()
+        with self.assertRaisesRegex(PolyError, "no recorded import"):
+            load.load(LIKES.id, PLAN)
+        self.assertFalse(self.shell.ran("samples.py"))
+        self.assertFalse(runs.all_runs())
 
     def test_explicit_seed_cannot_override_the_import(self):
         other = state.Dataset("social", "s", "2")

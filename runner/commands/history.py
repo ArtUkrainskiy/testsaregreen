@@ -67,10 +67,12 @@ def import_(name: str, scale: str, seed: str, jobs: int) -> None:
     net.require_app()
     engine = services.need(services.DB)
     dataset = Dataset(lab.theme, scale, seed)
-    generate(dataset)
-    this, other = Import(dataset, engine.name), state.imported(engine)
-    if other and other != this:
+    other = state.imported(engine)
+    if other and not other.dataset.matches(dataset):
         raise PolyError(f"{engine.name} already holds another import ({other.dataset.id}): ./poly db reset, then import")
+    this = other or Import(dataset, engine.name)
+    dataset = this.dataset
+    generate(dataset)
     this.update(volume=state.volume_stamp(engine))
     state.restored_mark(engine.name).unlink(missing_ok=True)       # what is written from here on is not in that snapshot
     note("reference data")

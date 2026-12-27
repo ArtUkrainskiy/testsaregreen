@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import http.client
 import logging
+import re
 import socket
 import urllib.error
 import urllib.request
@@ -27,10 +28,13 @@ def port_busy(port: int) -> bool:
 def timestamp(value: str) -> datetime:
     if not isinstance(value, str):
         raise ValueError("missing timestamp")
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        raise ValueError("missing time zone")
-    return parsed
+    # Python 3.9 accepts only three or six fractional digits. Hurl also emits nanoseconds.
+    match = re.fullmatch(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?(Z|[+-]\d\d:\d\d)", value)
+    if not match:
+        raise ValueError("invalid timestamp or missing time zone")
+    whole, fraction, offset = match.groups()
+    micros = (fraction or "").ljust(6, "0")[:6]
+    return datetime.fromisoformat(f"{whole}.{micros}{offset.replace('Z', '+00:00')}")
 
 
 def request(method: str, url: str, body: Optional[str] = None, timeout: float = 3, *,

@@ -89,8 +89,8 @@ Stage 2 (volume and load, see the lab's README):
   poly snapshot restore [name]        put it back: a clean imported state in a minute instead of a new import
                                       (needs room for both copies; the incidents' databases in PostgreSQL go back too)
   poly snapshot list|rm <name>
-  poly load <lab> [--scale s] [--rates 10,20,40] [--step 30s] [--warmup 20s@10] [--label "what changed"] [--load-seed 1]
-                                      warm-up, then load in steps (k6, an open model); the report is saved
+  poly load <lab> [--scale s] [--seed N] [--rates 10,20,40] [--step 30s] [--warmup 20s@10] [--label "what changed"] [--load-seed 1]
+                                      requires a completed import with matching data. Warm up, run k6 in steps and save a report.
   poly report [<run>|list] [--compare <run>]  a run's report (default: the last one); list: the runs and their labels
   poly lint                           check that every lab has the required files
 

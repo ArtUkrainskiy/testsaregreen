@@ -290,7 +290,7 @@ def _one_of(names: Sequence[str]) -> Callable[[str], str]:
 
 
 def _number(text: str) -> str:
-    """Digits that stay text: they go into the names of files."""
-    if not text.isdigit():
+    """Use the same seed in filenames and in the numeric generator manifest."""
+    if not text.isascii() or not text.isdigit():
         raise argparse.ArgumentTypeError(f"'{text}' is not a number")
-    return text
+    return text.lstrip("0") or "0"

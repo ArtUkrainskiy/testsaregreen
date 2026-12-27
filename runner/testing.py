@@ -1,8 +1,10 @@
 """Runs the contract tests: the groups of a step in Hurl containers, with a kill or a load in between (incidents)."""
 from __future__ import annotations
 
+import itertools
 import logging
 import re
+import secrets
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -36,10 +38,14 @@ class Outcome:
     measures: tuple[Measure, ...] = ()
 
 
+# Randomize across CLI processes and keep consecutive checks distinct within a second.
+_run_sequence = itertools.count(secrets.randbits(24))
+
+
 def new_run_id() -> str:
     """{{run}} in the tests: the data of two runs does not collide. Short, because it goes into usernames.
     It starts with a letter: Hurl guesses the type of a variable, and 220e47 would be a number."""
-    return "r" + f"{int(time.time()):x}"[-6:]
+    return f"r{(int(time.time()) + next(_run_sequence)) & 0xffffff:06x}"
 
 
 def run_step(lab: Lab, step: Step, run_id: str, options: Sequence[str]) -> Outcome:
@@ -66,17 +72,19 @@ def _run_and_count_reads(lab: Lab, group: Group, limit: int, run_id: str, option
     outcome = _run_group(lab, group, run_id, options)
     if not outcome.passed:
         return outcome
-    reads = (postgres.pages_read(database) - before) // outcome.requests
-    if reads < 0:                    # somebody has called pg_stat_statements_reset() meanwhile
+    total = postgres.pages_read(database) - before
+    if total < 0:                    # somebody has called pg_stat_statements_reset() meanwhile
         return Outcome(False, outcome.requests, "pg_stat_statements was reset during the check: the pages cannot be counted. Run it again.\n")
-    log.info("%d pages per request, the limit is %d", reads, limit)
+    reads = total / outcome.requests
+    log.info("%d pages in %d requests, the limit is %d per request", total, outcome.requests, limit)
     measures = (*outcome.measures, Measure("Database reads", reads, "pages/request", "<=", limit))
-    if reads <= limit:
+    if total <= limit * outcome.requests:
         return Outcome(True, outcome.requests, outcome.output, measures=measures)
-    summary = f"Database reads · limit {limit:,} pages/request · measured {reads:,} pages/request"
+    average = f"{reads:,.3f}".rstrip("0").rstrip(".")
+    summary = f"Database reads · limit {limit:,} pages/request · measured {average} pages/request"
     issue = feedback.Issue("read_budget", summary, "8 KB per page, including cache hits.", "app shell")
     return Outcome(False, outcome.requests, outcome.output + (
-        f"The answers are right, but one request reads {reads:,} pages of the database on average (8 KB each, from the cache or the disk).\n"
+        f"The answers are right, but one request reads {average} pages of the database on average (8 KB each, from the cache or the disk).\n"
         f"The limit is {limit:,}. It does not depend on the speed of your machine. Which statements read them? ./poly app shell:\n"
         "  SELECT calls, shared_blks_hit + shared_blks_read AS pages, query FROM pg_stat_statements ORDER BY pages DESC LIMIT 5;\n"), issue, measures)
 

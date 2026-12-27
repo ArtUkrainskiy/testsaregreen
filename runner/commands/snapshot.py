@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from .. import config, docker, engines, services, shell, state, volumes
+from .. import config, docker, engines, monitoring, services, shell, state, volumes
 from ..console import note, ok, say, warn
 from ..errors import PolyError
 from ..services import CACHE, DB, QUEUE, Service
@@ -226,6 +226,8 @@ def restore(name: Optional[str]) -> None:
     snapshot = _named(name)
     if not snapshot.meta_file.exists():
         raise PolyError(f"no snapshot {snapshot.name}. See: ./poly snapshot list")
+    for service in snapshot.services:
+        services.require_port(service)
     snapshot.check()
     _pull_images(snapshot.services)
     for service in snapshot.services:
@@ -241,6 +243,7 @@ def restore(name: Optional[str]) -> None:
     for service in snapshot.services:
         services.wait_healthy(service)
     state.remember("engine", snapshot.services[0].name)
+    monitoring.follow()
     if has_postgres and (incidents or _incident_databases()):
         warn("the databases of the incidents are in the same volume: they are as they were when the snapshot was saved, too "
              "(a fresh one: ./poly app reset)")

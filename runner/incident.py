@@ -371,6 +371,7 @@ def _load_during_release(lab: Lab, mode: str) -> shell.Result:
 class _Activity:
     published: Optional[datetime] = None
     comments: dict[str, datetime] = field(default_factory=dict)
+    authors: dict[str, str] = field(default_factory=dict)
 
 
 def _journal(writes: list[str]) -> dict[str, _Activity]:
@@ -384,12 +385,16 @@ def _journal(writes: list[str]) -> dict[str, _Activity]:
                 raise ValueError("duplicate write count")
             count = int(line.split()[2])
             continue
-        _, kind, post, entity, stamp, version = line.split()
+        _, kind, post, entity, stamp, version, *author = line.split()
+        if len(author) > 1:
+            raise ValueError("invalid write author")
         post, entity = str(UUID(post)), str(UUID(entity))
         if entity in ids or version not in ("2.3", "2.4"):
             raise ValueError(f"duplicate ID or unknown version for {entity}")
         ids.add(entity)
         record = posts.setdefault(post, _Activity())
+        if author:
+            record.authors[entity] = author[0]
         at = net.timestamp(stamp)
         if kind == "publish" and entity == post:
             record.published = at
@@ -408,22 +413,24 @@ def _journal(writes: list[str]) -> dict[str, _Activity]:
     return posts
 
 
-def _inspect_post(item: tuple[str, _Activity]) -> str:
-    post, record = item
-    target = f"{url(2)}/posts/{post}"
+def _inspect_version(post: str, record: _Activity, copy: int) -> str:
+    target = f"{url(copy)}/posts/{post}"
     try:
         actual = json.loads(net.request("GET", target, timeout=1))
         if str(UUID(actual["id"])) != post:
             return "wrong post ID"
         created = net.timestamp(actual["created_at"])
-        if record.published is not None and created != record.published:
-            return "wrong publication time"
+        if record.published is not None:
+            if created != record.published or actual["text"] != "a new post":
+                return "wrong publication time or text"
+            if post in record.authors and actual["author"] != record.authors[post]:
+                return "wrong post author"
         latest = max(record.comments.values(), default=created)
-        if net.timestamp(actual["last_activity_at"]) != latest:
+        if copy == 2 and net.timestamp(actual["last_activity_at"]) != latest:
             return f"wrong last_activity_at, expected {latest.isoformat()}"
         if record.comments:
             comments = json.loads(net.request("GET", target + "/comments", timeout=1))["items"]
-            found = {str(UUID(c["id"])): net.timestamp(c["created_at"]) for c in comments}
+            found = {str(UUID(c["id"])): c for c in comments}
             if len(found) != len(comments):
                 return "duplicate comment ID"
             for key, stamp in record.comments.items():
@@ -431,15 +438,37 @@ def _inspect_post(item: tuple[str, _Activity]) -> str:
                     if len(comments) >= 1000:
                         return f"cannot verify comment {key} beyond the 1,000-item API limit"
                     return f"missing comment {key}"
-                if found[key] != stamp:
+                comment = found[key]
+                if net.timestamp(comment["created_at"]) != stamp:
                     return f"wrong created_at for comment {key}"
+                if comment["text"] != "nice":
+                    return f"wrong text for comment {key}"
+                if key in record.authors and comment["author"] != record.authors[key]:
+                    return f"wrong author for comment {key}"
+            if record.published is not None and len(found) != len(record.comments):
+                return "unexpected comments on new post"
             if net.timestamp(comments[-1]["created_at"]) != latest:
                 return "the last comment does not match last_activity_at"
+        # Only posts created by this run have a known initial count of zero.
+        count = actual["comment_count"]
+        if type(count) is not int or count < len(record.comments):
+            return "wrong comment_count"
+        if record.published is not None and count != len(record.comments):
+            return "wrong comment_count on new post"
     except OSError as exc:
         return f"could not read the API ({exc})"
     except (ValueError, TypeError, AttributeError, KeyError, IndexError):
         return "invalid post or comments response"
     return ""
+
+
+def _inspect_post(item: tuple[str, _Activity]) -> tuple[str, str]:
+    post, record = item
+    for copy, version in ((2, "2.4"), (1, "2.3")):
+        problem = _inspect_version(post, record, copy)
+        if problem:
+            return version, problem
+    return "", ""
 
 
 def _check_activity(writes: list[str]) -> str:
@@ -451,13 +480,15 @@ def _check_activity(writes: list[str]) -> str:
     deadline = time.monotonic() + 5
     with ThreadPoolExecutor(max_workers=8) as pool:
         while True:
-            problems = {post: problem for post, problem in zip(pending, pool.map(_inspect_post, pending.items())) if problem}
+            results = pool.map(_inspect_post, pending.items())
+            problems = {post: pair for post, pair in zip(pending, results) if pair[1]}
             if not problems:
                 return ""
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 post = next(iter(problems))
-                return f"2.4: {len(problems)} posts failed verification, e.g. /posts/{post}: {problems[post]}\n"
+                version, detail = problems[post]
+                return f"{version}: {len(problems)} posts failed verification, e.g. /posts/{post}: {detail}\n"
             pending = {post: pending[post] for post in problems}
             time.sleep(min(0.2, remaining))
 

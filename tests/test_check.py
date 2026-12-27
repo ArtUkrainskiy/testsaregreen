@@ -122,6 +122,10 @@ class Values(RunnerCase):
             self.replace(testing.time, "time", lambda now=now: now)
             self.assertRegex(testing.new_run_id(), r"^r[0-9a-f]{6}$")
 
+    def test_run_ids_differ_within_the_same_second(self):
+        with patch.object(testing.time, "time", return_value=1700000000):
+            self.assertEqual(len({testing.new_run_id() for _ in range(100)}), 100)
+
     def test_moments(self):
         values = testing.moments(datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc))
         self.assertEqual(values["ago_23h59m50s"], "2026-02-28T12:00:10Z")
@@ -309,8 +313,8 @@ class Release(RunnerCase):
     """An incident with two versions: production and the learner's release."""
     POST = str(UUID(int=1))
     COMMENT = str(UUID(int=2))
-    WRITES = (f"activity publish {POST} {POST} 2026-01-02T03:04:05Z 2.3\n"
-              f"activity pair {POST} {COMMENT} 2026-01-02T03:04:06Z 2.3\nactivity count 2\n")
+    WRITES = (f"activity publish {POST} {POST} 2026-01-02T03:04:05Z 2.3 user_1\n"
+              f"activity pair {POST} {COMMENT} 2026-01-02T03:04:06Z 2.3 user_5\nactivity count 2\n")
 
     def setUp(self):
         super().setUp()
@@ -329,8 +333,9 @@ class Release(RunnerCase):
     @staticmethod
     def answer(method, url, **_):
         if url.endswith("/comments"):
-            return json.dumps({"items": [{"id": Release.COMMENT, "created_at": "2026-01-02T03:04:06Z"}]})
-        return json.dumps({"id": Release.POST, "created_at": "2026-01-02T03:04:05Z", "last_activity_at": "2026-01-02T03:04:06+00:00"})
+            return json.dumps({"items": [{"id": Release.COMMENT, "text": "nice", "author": "user_5", "created_at": "2026-01-02T03:04:06Z"}]})
+        return json.dumps({"id": Release.POST, "text": "a new post", "author": "user_1", "comment_count": 1,
+                           "created_at": "2026-01-02T03:04:05Z", "last_activity_at": "2026-01-02T03:04:06+00:00"})
 
     def test_rollout_needs_evidence_even_when_k6_exits_successfully(self):
         self.shell.on("docker logs poly-k6", out="720 requests, 0 failed\n")
@@ -380,10 +385,29 @@ class Release(RunnerCase):
             response = json.loads(self.answer(method, url, **options))
             if url.endswith("/comments"):
                 response["items"].append({**response["items"][0], "id": other})
+            else:
+                response["comment_count"] = 2
             return json.dumps(response)
 
         self.replace(net, "request", answer)
         self.assertEqual(incident._check_activity(rows), "")
+
+    def test_rollout_checks_both_versions_for_content_and_counts(self):
+        for copy in (1, 2):
+            for key, value in (("text", "lost"), ("author", "user_6"), ("comment_count", 0), ("comment_count", True)):
+                def answer(method, url, copy=copy, key=key, value=value, **options):
+                    row = json.loads(self.answer(method, url, **options))
+                    if url.startswith(incident.url(copy) + "/"):
+                        if url.endswith("/comments") and key != "comment_count":
+                            row["items"][0][key] = value
+                        elif key == "comment_count":
+                            row[key] = value
+                    return json.dumps(row)
+
+                with patch.object(net, "request", answer), patch.object(incident.time, "monotonic", side_effect=[0, 6]):
+                    message = incident._check_activity(self.WRITES.splitlines())
+                self.assertIn("2.3:" if copy == 1 else "2.4:", message)
+                self.assertIn(key, message)
 
     def test_a_truncated_log_or_duplicate_acknowledgement_is_not_evidence(self):
         rows = self.WRITES.splitlines()
@@ -407,7 +431,7 @@ class Release(RunnerCase):
         self.replace(net, "request", answer)
         self.replace(incident.time, "monotonic", lambda: 0.04 * len(calls))
         self.assertEqual(incident._check_activity([*rows, "activity count 202"]), "")
-        self.assertEqual(len(calls), 202)
+        self.assertEqual(len(calls), 404)  # both versions
 
     def test_only_production_is_started(self):
         incident.deploy(self.lab)

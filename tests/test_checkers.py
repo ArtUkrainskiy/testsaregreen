@@ -105,6 +105,13 @@ class Verify(unittest.TestCase):
         self.assertTrue(check(keys))
         self.assertEqual(check(keys[:5]), [])
 
+    def test_imported_posts_keep_json_types(self):
+        d = data(False)
+        for key, value in (("liked_by_me", 0), ("comment_count", False), ("like_count", 100.0)):
+            row = {**post(d, "p0"), key: value}
+            self.assertTrue(self.run_check("check_posts", d, lambda *_: row), key)
+        self.assertFalse(verify.same_json([{"flag": True}], [{"flag": 1}]))
+
     def test_post_right(self): self.both("check_posts", lambda d, _: post(d, "p0"), True)
     def test_post_empty(self): self.both("check_posts", lambda d, _: {}, False)
     def test_post_not_an_object(self): self.both("check_posts", lambda d, _: None, False)
@@ -189,11 +196,19 @@ class Verify(unittest.TestCase):
     def test_timestamps_of_any_precision(self):
         self.assertLess(verify.moment("2026-01-01T00:00:00Z"), verify.moment("2026-01-01T00:00:00.05Z"))
         self.assertEqual(verify.moment("2026-01-01T00:00:00.1Z"), verify.moment("2026-01-01T00:00:00.100Z"))
-        for t in (None, 5, "soon"): self.assertIsNone(verify.moment(t))
+        for t in (None, 5, "soon", "2026-02-31T12:00:00Z", "2026-01-01T25:00:00.000Z"):
+            self.assertIsNone(verify.moment(t))
+        self.assertIsNotNone(verify.moment("2024-02-29T23:59:59.123456789Z"))
 
 class Compare(unittest.TestCase):
     meta = {"status": "complete", "engine": "postgres", "snapshot": "base (2026-01-01T00:00:00Z)"}
     def test_same(self): self.assertEqual(report.compat(self.meta, dict(self.meta)), [])
+    def test_matching_runs_must_each_have_a_consistent_queue_snapshot(self):
+        for label in (None, "other snapshot", self.meta["snapshot"]):
+            run = dict(self.meta, queue="redpanda", queue_snapshot=label)
+            warnings = report.compat(run, dict(run))
+            self.assertEqual(len(warnings), 0 if label == self.meta["snapshot"] else 2)
+
     def test_reset_queue_is_not_comparable(self):
         before = dict(self.meta, queue="redpanda", queue_snapshot=self.meta["snapshot"])
         self.assertTrue(any("queue snapshot" in s for s in report.compat(before, dict(before, queue_snapshot=None))))

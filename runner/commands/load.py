@@ -68,36 +68,35 @@ def seconds(text: str) -> int:
 
 
 def _what_is_imported(lab: Lab, scale: Optional[str], seed: Optional[str]) -> Import:
-    """The data the load reads: what was imported into the running DB, unless the user has said another scale or seed."""
+    """Read keys only from the recorded import. Explicit scale and seed must match it."""
     engine = services.need(services.DB)
     found = state.imported(engine)
-    if scale or seed or not found or found.dataset.theme != lab.theme:
-        dataset = Dataset(lab.theme, scale or DEFAULT_SCALE, seed or DEFAULT_SEED)
-    else:
-        dataset = found.dataset
-    this = Import(dataset, engine.name)
+    if not found:
+        raise PolyError(f"no recorded import for {engine.name}. Run ./poly import {lab.id} "
+                        f"--scale {scale or DEFAULT_SCALE} --seed {seed or DEFAULT_SEED} or restore a snapshot with import state.")
+    dataset = found.dataset
+    requested = Dataset(lab.theme, scale or dataset.scale, seed or dataset.seed)
+    if not dataset.matches(requested):
+        raise PolyError(f"{engine.name} contains {dataset.id}, but the requested load uses {requested.id}. Check the scale and seed.")
     if not dataset.is_ready:
         raise PolyError(f"no dataset {dataset.id}: ./poly import {lab.id} --scale {dataset.scale} --seed {dataset.seed}")
-    about = this.read()
-    if found and found != this:
-        raise PolyError(f"{engine.name} contains {found.dataset.id}, but the requested load uses {dataset.id}. Check the scale and seed.")
-    if not about:
-        warn(f"nothing says {dataset.id} is imported into {engine.name} — the load reads keys that may not exist")
-    elif not about.get("finished"):
+    about = found.read()
+    if not about.get("finished"):
         raise PolyError(f"the import into {engine.name} is not finished: ./poly import {lab.id} --scale {dataset.scale} "
                         f"--seed {dataset.seed} (it resumes where it stopped)")
-    else:
-        try:
-            manifest = json.loads((dataset.folder / "manifest.json").read_text())
-            current = fingerprint(dataset.folder, manifest, int(about["lab"]))
-        except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
-            raise PolyError(f"cannot verify the dataset for {dataset.id}. Check manifest.json and the import state.") from exc
-        if current != about.get("fingerprint"):
-            raise PolyError(f"{dataset.id} differs from the imported dataset. Restore the matching files or reimport before loading.")
-    if about and about.get("lab") != lab.number:
+    if not found.is_described_by(about):
+        raise PolyError(f"incomplete or inconsistent import state in {found.file.name}. Restore a matching snapshot.")
+    try:
+        manifest = json.loads((dataset.folder / "manifest.json").read_text())
+        current = fingerprint(dataset.folder, manifest, int(about["lab"]))
+    except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise PolyError(f"cannot verify the dataset for {dataset.id}. Check manifest.json and the import state.") from exc
+    if current != about.get("fingerprint"):
+        raise PolyError(f"{dataset.id} differs from the imported dataset. Restore the matching files or reimport before loading.")
+    if about.get("lab") != lab.number:
         warn(f"the data was imported for lab {about.get('lab')}, not {lab.number}: fields and entities of other labs are missing — "
              "./poly db reset and import")
-    return this
+    return found
 
 
 # ── poly load ──

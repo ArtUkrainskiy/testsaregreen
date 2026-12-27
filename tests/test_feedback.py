@@ -66,6 +66,14 @@ class FailedRequests(RunnerCase):
         for text in ("bad", "{}", "[]", report(self.name, [(900, "bad")]), report("/unknown", [(1, "bad")])):
             self.assertIsNone(feedback.hurl(text, [self.source]))
 
+    def test_load_summary_names_the_failed_release_condition(self):
+        for problem, kind in (("the report of the analysts was cut off: private", "analytics"),
+                              ("the new version does not answer at private", "release_down")):
+            issue = feedback.load("720 requests, 99% of them within 12 ms, 0 failed\n" + problem, 720)
+            self.assertEqual(issue.kind, kind)
+            self.assertNotIn("private", issue.summary)
+            self.assertNotIn("0 failed", issue.summary)
+
     def test_write_integrity_failures_take_priority_over_green_load_metrics(self):
         text = "720 requests, 99% of them within 100 ms, 0 failed\n2.4: 2 posts failed verification, e.g. /posts/private: missing comment id"
         issue = feedback.load(text, 720)
@@ -123,6 +131,17 @@ class Attempts(RunnerCase):
             check.check(None)
         self.assertEqual(self.latest()["reason"], "docker")
         self.assertNotIn("passed", self.latest())
+
+    def test_check_all_records_unavailable_docker_without_losing_a_best_score(self):
+        with state.attempt(LIKES) as result:
+            result["passed"] = len(LIKES.steps)
+        best = state.recall("best-" + LIKES.id)
+        self.shell.on("docker info", code=1)
+        with self.assertRaises(PolyError):
+            check.check(None, everything=True)
+        self.assertEqual(self.latest()["reason"], "docker")
+        self.assertEqual(self.latest()["status"], "error")
+        self.assertEqual(state.recall("best-" + LIKES.id), best)
 
     def test_build_error_keeps_raw_log_out_of_progress(self):
         self.shell.up.add("push")

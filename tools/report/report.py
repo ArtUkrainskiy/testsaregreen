@@ -83,6 +83,8 @@ def compat(meta, other_meta):
         elif a != b: out.append(f"{what} differ ({b!r} vs {a!r})")
     for m, which in ((other_meta, "the other run"), (meta, "this run")):
         if m.get("status") not in (None, "complete"): out.append(f"{which} did not complete ({m.get('status')})")
+        if m.get("queue") and (not m.get("queue_snapshot") or m["queue_snapshot"] != m.get("snapshot")):
+            out.append(f"{which}: the queue and DB were not confirmed to start from the same snapshot")
         if not m.get("snapshot"): out.append(f"{which} did not start from a freshly restored snapshot: an import, earlier runs or tests may have changed the data")
     return out
 

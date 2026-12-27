@@ -39,7 +39,8 @@ export default function (d) {
   const slice = String(Math.min(SECONDS - SLICE, Math.floor((Date.now() - d.t0) / 1000 / SLICE) * SLICE));
   const probe = [144, 264, 384, 504].includes(exec.scenario.iterationInTest);
   const isNew = !pending && !probe && http.get(`${NEW}/health`, { timeout: "1s" }).status === 200 && Math.random() < 0.5, base = isNew ? NEW : OLD;
-  const who = { headers: { "X-Viewer": `user_${rnd(20000)}` }, timeout: "10s" }, id = pending ? pending.id : d.posts[rnd(d.posts.length) - 1];
+  const viewer = pending ? (pending.left === 2 ? "user_5" : "user_6") : `user_${rnd(20000)}`;
+  const who = { headers: { "X-Viewer": viewer }, timeout: "10s" }, id = pending ? pending.id : d.posts[rnd(d.posts.length) - 1];
   const post = `${base}/posts/${id}`;
   const r = Math.random(), action = pending ? "comment" : probe ? "publish" : r < 0.6 ? "read" : r < 0.8 ? "like" : r < 0.95 ? "comment" : "publish";
   let res;
@@ -53,7 +54,7 @@ export default function (d) {
   if (res.status === 201 && (action === "publish" || action === "comment")) {
     acknowledged.add(1);
     const entity = res.json("id"), target = action === "publish" ? entity : id;
-    console.log(`activity ${pending ? "pair" : action} ${target} ${entity} ${res.json("created_at")} ${isNew ? "2.4" : "2.3"}`);
+    console.log(`activity ${pending ? "pair" : action} ${target} ${entity} ${res.json("created_at")} ${isNew ? "2.4" : "2.3"} ${viewer}`);
     if (pending) {
       if (--pending.left === 0) pending = null;
     } else if (probe && action === "publish") pending = { id: target, left: 2 };

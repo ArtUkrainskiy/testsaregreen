@@ -60,6 +60,8 @@ COMMANDS = {          # words: the function and its arguments
     "app shell": ("app.console", ()),
     "app diff": ("app.diff", ()),
     "app logs 2 -f": ("app.logs", (2, True)),
+    "data social/04 --seed 01": ("history.data", ("social/04", "s", "1", False)),
+    "data social/04 --seed 000": ("history.data", ("social/04", "s", "0", False)),
     "data social/04 --scale m --seed 7 --force": ("history.data", ("social/04", "m", "7", True)),
     "import social/04 --jobs 2": ("history.import_", ("social/04", "s", "1", 2)),
     "verify": ("history.verify", ()),

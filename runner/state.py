@@ -4,7 +4,6 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
-import logging
 import os
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -15,8 +14,6 @@ from typing import Any, Iterable, Iterator, Optional, TypedDict
 from . import config, docker, labs, services, shell
 from .errors import PolyError
 from .services import Service
-
-log = logging.getLogger("poly.state")
 
 
 # ── small facts: .poly/state, lines of key=value ──
@@ -198,6 +195,14 @@ class Dataset:
         return config.POLY_DIR / "data" / self.theme / f"{self.scale}-{self.seed}"
 
     @property
+    def numeric_seed(self) -> str:
+        return self.seed.lstrip("0") or "0"
+
+    def matches(self, other: Dataset) -> bool:
+        """An old import can live under s-01 even though the generator stored s:1."""
+        return self.theme == other.theme and self.scale == other.scale and self.numeric_seed == other.numeric_seed
+
+    @property
     def is_ready(self) -> bool:
         return (self.folder / "manifest.json").exists()         # written last
 
@@ -229,7 +234,8 @@ class Import:
             datetime.fromisoformat(about["t0"])
         except (TypeError, ValueError):
             return False
-        return about.get("dataset") == f"{self.dataset.scale}:{self.dataset.seed}"
+        d = self.dataset
+        return about.get("dataset") in (f"{d.scale}:{d.numeric_seed}", f"{d.scale}:{d.seed}")
 
     def update(self, **values: Any) -> None:
         with _one_at_a_time():
@@ -245,17 +251,18 @@ def volume_stamp(service: Service) -> str:
 
 
 def imported(service: Service) -> Optional[Import]:
-    """What is imported into this DB. The states of a volume that is gone are removed on the way."""
+    """A different Docker context can hide a volume. Never discard its import on lookup."""
     if reset_mark(service.name).exists():
         raise PolyError(f"the reset of {service.name} did not finish: ./poly db reset")
     found, stamp = [], volume_stamp(service)
     for file in sorted((config.POLY_DIR / "import").glob(f"*-{service.name}.json")):
         candidate = Import.from_file(file)
-        if candidate.read().get("volume") not in (None, "", stamp):
-            log.info("%s describes a volume that is gone: removed", file.name)
-            file.unlink()
-        else:
-            found.append(candidate)
+        expected = candidate.read().get("volume")
+        if expected not in (None, "", stamp):
+            raise PolyError(f"{file.name} belongs to a different volume (expected {expected}, "
+                            f"found {stamp or 'no volume'} for {service.volume}). Check the Docker context "
+                            "or restore the matching snapshot. The import record was preserved.")
+        found.append(candidate)
     if len(found) > 1:
         raise PolyError(f"several imports are recorded for {service.name}: ./poly db reset, and import one")
     return found[0] if found else None
@@ -298,8 +305,11 @@ def mark_touched(by: str, *, load_lab: Optional[int] = None) -> None:
     service = services.running(services.DB)
     if not service:
         return
-    restored_mark(service.name).unlink(missing_ok=True)
     found = imported(service)
+    restored_mark(service.name).unlink(missing_ok=True)
+    queue = services.running(services.QUEUE)
+    if queue:
+        restored_mark(queue.name).unlink(missing_ok=True)
     if not found:
         return
     about = found.read()

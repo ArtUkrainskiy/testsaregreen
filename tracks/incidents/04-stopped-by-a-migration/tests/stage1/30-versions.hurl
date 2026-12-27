@@ -48,6 +48,7 @@ X-Viewer: user_5
 HTTP 201
 [Captures]
 c1: jsonpath "$.created_at"
+first: jsonpath "$.id"
 
 GET {{host2}}/posts/active
 [Options]
@@ -66,8 +67,35 @@ POST {{host2}}/posts/{{p}}/comments
 X-Viewer: user_6
 { "text": "wow" }
 HTTP 201
+[Captures]
+second: jsonpath "$.id"
 
 GET {{host}}/posts/{{p}}
+[Options]
+retry: 10
+retry-interval: 500ms
 HTTP 200
 [Asserts]
 jsonpath "$.comment_count" == 2
+
+# Two users can write the same text through different versions.
+POST {{host2}}/posts/{{p}}/comments
+X-Viewer: user_7
+{ "text": "nice" }
+HTTP 201
+[Captures]
+third: jsonpath "$.id"
+
+GET {{host}}/posts/{{p}}/comments
+[Options]
+retry: 10
+retry-interval: 500ms
+HTTP 200
+[Asserts]
+jsonpath "$.items" count == 3
+jsonpath "$.items[?(@.id == '{{first}}')].author" includes "user_5"
+jsonpath "$.items[?(@.id == '{{first}}')].text" includes "nice"
+jsonpath "$.items[?(@.id == '{{second}}')].author" includes "user_6"
+jsonpath "$.items[?(@.id == '{{second}}')].text" includes "wow"
+jsonpath "$.items[?(@.id == '{{third}}')].author" includes "user_7"
+jsonpath "$.items[?(@.id == '{{third}}')].text" includes "nice"

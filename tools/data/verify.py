@@ -25,7 +25,7 @@ importer = module_from_spec(_s); _s.loader.exec_module(importer)
 DAY = 86400
 MAX_PAGES = 300                  # of 100 items: a list longer than that is compared as far as it was read
 TIMEOUT = 30
-STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z")
+STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z")
 GIVE_UP = 4                      # a group stops after this many requests without an answer
 
 # ───────────── the rules of the contracts ─────────────
@@ -103,7 +103,14 @@ class Report:
         if not cond: self.bad.append(f"{where}\n{what}")
         return bool(cond)
     def eq(self, got, want, where, name):
-        return self.ok(got == want, where, f"{name}: got {short(got)}, expected {short(want)}")
+        return self.ok(same_json(got, want), where, f"{name}: got {short(got)}, expected {short(want)}")
+
+def same_json(got, want):
+    """Python considers 0 and False equal, including inside lists and dictionaries."""
+    if type(got) is not type(want): return False
+    if isinstance(want, list): return len(got) == len(want) and all(same_json(a, b) for a, b in zip(got, want))
+    if isinstance(want, dict): return got.keys() == want.keys() and all(same_json(got[k], v) for k, v in want.items())
+    return got == want
 
 # ───────────── the dataset ─────────────
 def load_effects(state):
@@ -330,6 +337,8 @@ def moment(t):
     """A timestamp as something to compare: services write 10.1Z, 10.100Z or 10Z. None if it is not a timestamp."""
     if not isinstance(t, str) or not STAMP.fullmatch(t): return None
     whole, _, part = t[:-1].partition(".")
+    try: dt.datetime.fromisoformat(whole)
+    except ValueError: return None
     return whole, part.ljust(9, "0")
 
 # Does a new post belong to a feed?
