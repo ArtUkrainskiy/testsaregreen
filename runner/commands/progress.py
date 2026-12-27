@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from .. import config, labs, state
+from .. import config, labs, measurements, state
 from ..console import BOLD, DIM, GREEN, RED, note, say, styled
 from ..labs import Lab
 
@@ -15,7 +15,10 @@ from ..labs import Lab
 def scores(facts: dict[str, str], task: str) -> str:
     last = facts.get(f"attempt-{task}")
     best = facts.get(f"best-{task}", "—")
-    return f"Last {last} · best {best}" if last else "No checks yet"
+    if not last:
+        return "No checks yet"
+    label = f"Last {last}" if "/" in last else f"Last attempt {last}"
+    return f"{label} · best {best}"
 
 
 def _passed(last: str, lab: Lab) -> Optional[int]:
@@ -40,8 +43,8 @@ def _recent(lab: Lab) -> None:
             run = json.loads(path.read_text())
             when = _date(run["started"])
             score = f"{run['passed']}/{run['total']}" if "passed" in run else "—"
-            step = f" · {run['step']}" if run.get("step") else ""
-            say(f"  {when}   {score:<7} {run['status']}{step}")
+            reason = "".join(f" · {run[key]}" for key in ("step", "reason") if run.get(key))
+            say(f"  {when}   {score:<7} {run['status']}{reason}")
         except (OSError, KeyError, TypeError, ValueError):
             say(f"  {path.name}   unreadable check record")
 
@@ -58,7 +61,9 @@ def context(lab: Lab, *, details: bool = False, stopped: bool = False) -> None:
     say(summary)
     if changed:
         say("Files changed since the last check began.")
+    shown_reads = False
     if details:
+        observed = state.check_record(lab, facts.get(f"started-{lab.id}")).get("measurements", {})
         say()
         for index, step in enumerate(lab.steps):
             marker = styled("·", DIM)
@@ -68,6 +73,10 @@ def context(lab: Lab, *, details: bool = False, stopped: bool = False) -> None:
                 elif index == passed:
                     marker = styled("✗", RED)
             say(f"  {marker} {index + 1:>2}  {step.title}")
+            for measure in measurements.read(observed, step.id):
+                say(f"        {measure.text()}")
+                if index == passed and measure.unit == "pages/request":
+                    shown_reads = True
     if passed is not None and passed < len(lab.steps):
         step = lab.steps[passed]
         say(f"Last failure · step {passed + 1} · {step.title}")
@@ -75,15 +84,25 @@ def context(lab: Lab, *, details: bool = False, stopped: bool = False) -> None:
             say(f"  {step.goal}")
     elif last and "/" in last and passed is None:
         say("The step count changed since this check.")
+    reason = facts.get(f"reason-{lab.id}")
+    evidence = facts.get(f"summary-{lab.id}")
+    if evidence and not (shown_reads and reason == "read_budget"):
+        say(f"  {evidence}")
     if details:
+        if source := facts.get(f"test-{lab.id}"):
+            say(f"Test   {config.ROOT / source}")
         _recent(lab)
         say()
 
     lifecycle = facts.get("lifecycle", "started" if last else "created")
     if lab.id != facts.get("lab") or (stopped and not config.PROJECT_ROOT):
         command = f"start {lab.id}"
-    elif stopped or (details and lifecycle in ("created", "stopped")):
+    elif details and reason == "docker":
+        command = "doctor"
+    elif stopped or (details and (lifecycle in ("created", "stopped") or reason in ("database", "setup", "dependencies"))):
         command = "start"
+    elif details and reason == "service" and not changed:
+        command = "app logs" if lab.is_incident else "app url"
     elif passed == len(lab.steps) and not changed:
         following = next((other for other in labs.all_labs() if other.theme == lab.theme and other.number > lab.number), None)
         if lab.is_incident or not following or lab.load_script.is_file():

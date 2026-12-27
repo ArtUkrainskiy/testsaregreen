@@ -9,7 +9,8 @@ const SECONDS = 60, SLICE = 5, PEOPLE = 60;
 const ACTIONS = ["read", "like", "comment", "publish"];
 const took = new Trend("took"), bad = new Counter("bad"), toNew = new Counter("to_new");
 
-const thresholds = { took: ["p(99)<1000"], bad: ["count==0"], dropped_iterations: ["count==0"] };
+const LIMIT = 1000;
+const thresholds = { took: [`p(99)<${LIMIT}`], bad: ["count==0"], dropped_iterations: ["count==0"] };
 if (!CHECK) for (const name in thresholds) thresholds[name] = [name === "took" ? "max>=0" : "count>=0"];
 for (let s = 0; s < SECONDS; s += SLICE) {
   thresholds[`to_new{slice:${s}}`] = ["count>=0"];
@@ -79,5 +80,10 @@ export function handleSummary(data) {
   out += failed.length ? ` (${failed.map(([a, n]) => `${a}: ${n}`).join(", ")})\n` : "\n";
   const never = v("dropped_iterations").count || 0;
   if (never) out += `${never} more requests were never sent: all ${PEOPLE} people were already waiting for an answer\n`;
+  if (CHECK) {
+    const measures = [["Release p99", v("took")["p(99)"], "ms", "<", LIMIT],
+      ["Failed requests", v("bad").count || 0, "", "==", 0], ["Dropped iterations", never, "", "==", 0]];
+    out += `poly-measures ${JSON.stringify(measures)}\n`;
+  }
   return { stdout: out };
 }

@@ -21,7 +21,7 @@ runs the tests and keeps state in `~/.poly/projects/<id>/` (the state directory 
 | In `.poly/` | What | Written by |
 |---|---|---|
 | `state` | current lab, last and best scores, working file metadata digest, hints shown | `state.py` |
-| `checks/<lab>/<timestamp>.json` | one attempt, its start time, result and first failed step if available | `poly check` and `poly watch` |
+| `checks/<lab>/<timestamp>.json` | one attempt, its start time, status, score and optional `step`, `reason`, `summary` and `test` location | `poly check` and `poly watch` |
 | `data/<theme>/<scale>-<seed>/` | a generated dataset; `manifest.json` is written last | `poly data` |
 | `import/<dataset>-<engine>.json` | what is imported: T0, the fingerprint, progress, the volume it is in, `touched` by a load or tests | `poly import` |
 | `snapshots/<name>/` | archives of volumes, the state of the import; `meta` is written last | `poly snapshot` |
@@ -30,6 +30,19 @@ runs the tests and keeps state in `~/.poly/projects/<id>/` (the state directory 
 | `app-build.log` | the last build of an incident's service | `incident.py` |
 | `state.lock` | empty; two commands never change `state` or an import at the same time | `state.py` |
 | `log/poly.log` | the log; the one before it is `poly.log.1` | `log.py` |
+
+A check can be `incomplete`, `interrupted`, `error`, `blocked`, `failed` or `passed`. Only the last two
+carry a score. A missing application before the first step blocks the attempt. Losing it after a successful
+step fails the next step. A build error has its own reason and leaves the previous best intact.
+`feedback.py` extracts failing assertions from Hurl's JSON report. The history stores short summaries
+and source locations. Full request traces can contain application data, so review verbose output and
+logs before sharing them.
+
+`measurements.py` reads explicit Hurl duration assertions, page budgets, delivery deadlines and k6
+summaries. A check script can append a `poly-measures ` line followed by a JSON array of
+`[name, value, unit, operator, limit]` rows to its summary. Use the same limits as the k6 thresholds.
+The exit code and the existing assertions still decide the result. The optional `measurements` field
+in the attempt file stores values by step and a fingerprint for comparing consecutive attempts.
 
 ## The modules
 

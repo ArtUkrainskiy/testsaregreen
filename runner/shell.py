@@ -86,7 +86,9 @@ def _execute(command, *, stdin, timeout, stdout, stderr) -> Result:
     result = Result(command, code, out or "", err or "")
     log.debug("  exit %d, %.2f s", code, time.monotonic() - started)
     if code != 0:
-        log.debug("  it said:\n%s", _tail(f"{result.out}\n{result.err}".strip(), LOGGED_LINES) or "  (nothing)")
+        # Hurl's JSON includes all captures, headers and cookies. Its diagnostic is on stderr.
+        stdout_text = "" if "--json" in command and "--test" in command else result.out
+        log.debug("  it said:\n%s", _tail(f"{stdout_text}\n{result.err}".strip(), LOGGED_LINES) or "  (nothing)")
     return result
 
 

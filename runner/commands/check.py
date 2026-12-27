@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import re
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterator, Optional, Sequence
 
-from .. import config, docker, incident, labs, net, services, shell, state, testing
+from .. import config, docker, incident, labs, measurements, net, services, shell, state, testing
 from ..console import BOLD, DIM, GREEN, RED, YELLOW, note, ok, say, styled, warn
 from ..errors import PolyError
+from ..feedback import Issue
 from ..labs import Lab, Step
 from . import infra
 from .progress import invocation, scores
@@ -17,15 +18,17 @@ from .progress import invocation, scores
 @dataclass(frozen=True)
 class Progress:
     passed: int                      # steps
-    problem: Optional[str] = None    # what the first red step says; None: everything is green
+    problem: Optional[str] = None    # raw diagnostic for -v or unrecognized failures
+    issue: Optional[Issue] = None
+    measures: dict[str, tuple[measurements.Measure, ...]] = field(default_factory=dict)
 
 
 # ── poly check ──
 @state.exclusive_data()
 def check(name: Optional[str], verbose: bool = False, everything: bool = False) -> int:
     lab = state.current_lab(name)
-    docker.require()
     if everything:
+        docker.require()
         return _check_all(lab, verbose)
     return 0 if check_lab(lab, verbose) else 1
 
@@ -67,49 +70,94 @@ def _prepared(lab: Lab) -> Iterator[None]:
 
 def check_lab(lab: Lab, verbose: bool) -> bool:
     """Runs the steps up to the first red one, and records the best result per lab."""
-    with state.attempt(lab) as result, _prepared(lab):
-        engine = services.running(services.DB)
-        title = lab.description.fields.get("title", "")
-        say(f"{styled(lab.id, BOLD)} {title} · db {engine.name if engine else 'not running'} · service {config.settings.app_url}\n")
-        progress = _walk(lab, engine, verbose)
+    previous = state.recall(f"started-{lab.id}")
+    with state.attempt(lab) as result:
+        phase = "docker"
+        try:
+            docker.require()
+            phase = "setup"
+            with _prepared(lab):
+                phase = "check"
+                engine = services.running(services.DB)
+                title = lab.description.fields.get("title", "")
+                say(f"{styled(lab.id, BOLD)} {title} · db {engine.name if engine else 'not running'} · service {config.settings.app_url}\n")
+                progress = _walk(lab, engine, verbose)
+                if engine and progress.measures:
+                    result["measurements"] = measurements.record(lab, engine.name, progress.measures, previous)
+        except incident.MissingServices as exc:
+            progress = Progress(0, exc.summary, Issue("dependencies", exc.summary, action=f"start {lab.id}"))
+        except PolyError as exc:
+            if phase == "docker":
+                result.update({"reason": "docker", "summary": "Docker is unavailable. No tests ran."})
+            elif isinstance(exc, shell.CommandFailed) and list(exc.result.command[:2]) == ["docker", "build"]:
+                result.update({"reason": "build", "summary": "Build failed before checks. See app-build.log in the project state directory."})
+            elif phase == "setup":
+                result.update({"reason": "setup", "summary": "The environment was not ready. No tests ran."})
+            else:
+                result.update({"reason": "runner", "summary": "Check stopped before a result was available. See log/poly.log."})
+            raise
         result["passed"] = progress.passed
-    say()
-    if config.PROJECT_ROOT:
-        say(scores(state.facts(config.POLY_DIR), lab.id))
+        if progress.issue:
+            result.update({"reason": progress.issue.kind, "summary": progress.issue.summary, "test": progress.issue.test})
+            if not progress.passed and progress.issue.kind in ("database", "service", "dependencies"):
+                result["blocked"] = True
+    if "measurements" in result:
+        say()
+        for step in lab.steps:
+            for measure in measurements.read(result["measurements"], step.id):
+                say(f"  {step.id} · {measure.text()}")
+    if result.get("blocked"):
+        say(styled("Checks not started", YELLOW))
+    elif config.PROJECT_ROOT:
+        say("\n" + scores(state.facts(config.POLY_DIR), lab.id))
     if progress.problem is not None:
-        _explain(lab, progress, verbose)
-    if progress.problem is None:
-        _congratulate(lab)
-    return progress.problem is None
+        _explain(lab, progress, verbose, result.get("blocked", False))
+        return False
+    _congratulate(lab)
+    return True
 
 
 def _walk(lab: Lab, engine: Optional[services.Service], verbose: bool) -> Progress:
     run_id = testing.new_run_id()
     options = ["--error-format", "long", "--very-verbose"] if verbose else ["--error-format", "short"]
+    options.append("--json")
+    observed: dict[str, tuple[measurements.Measure, ...]] = {}
     progress = Progress(0)
     for number, step in enumerate(lab.steps, 1):
         label = f"{number} {step.id:<10} {step.title:<26}"
         if progress.problem is not None:
-            say(f"  {styled(f'· {label}', DIM)}")
+            say(f"  {styled(f'· {label.rstrip()}', DIM)}")
             continue
-        problem = _obstacle(engine) or _load_fixtures(lab, step)
+        issue = _obstacle(lab, engine)
+        if issue and number == 1:
+            return Progress(0, issue.summary, issue)
+        problem = issue.summary if issue else _load_fixtures(lab, step)
         if problem is None:
             outcome = testing.run_step(lab, step, run_id, options)
+            if outcome.measures:
+                observed[step.id] = outcome.measures
             if outcome.passed:
                 say(f"  {styled('✓', GREEN)} {label} {styled(f'{outcome.requests} req', DIM)}")
-                progress = Progress(number)
+                progress = Progress(number, measures=observed)
                 continue
-            problem = readable(outcome.output)
+            problem = outcome.output.strip() if verbose else readable(outcome.output)
+            issue = outcome.issue or Issue("scenario", f"Scenario failed at {step.title}.")
+        elif not issue:
+            issue = Issue("fixtures", "Could not load " + ", ".join(step.seed), action=f"seed {lab.id} {' '.join(step.seed)}")
         say(f"  {styled('✗', RED)} {label} {styled('← you are here', YELLOW)}")
-        progress = Progress(number - 1, problem)
+        progress = Progress(number - 1, problem, issue, observed)
     return progress
 
 
-def _obstacle(engine: Optional[services.Service]) -> Optional[str]:
+def _obstacle(lab: Lab, engine: Optional[services.Service]) -> Optional[Issue]:
+    start = "start" if config.PROJECT_ROOT and state.recall("lab") == lab.id else f"start {lab.id}"
     if not engine:
-        return f"no DB is running. Start it: ./poly db up {config.settings.db}"
+        return Issue("database", "no DB is running.", action=start)
     if not net.port_busy(config.settings.app_port):
-        return f"nothing listens on {config.settings.app_url}. Start your service (GET /health → 200)."
+        message = f"nothing listens on {config.settings.app_url}."
+        if not lab.is_incident:
+            return Issue("service", message + " Start your service there and make GET /health return 200.", action="app url")
+        return Issue("service", message, action="app logs")
     return None
 
 
@@ -134,13 +182,24 @@ def readable(output: str) -> str:
     return "\n".join(line for line in output.splitlines() if not noise.match(line)).strip("\n")
 
 
-def _explain(lab: Lab, progress: Progress, verbose: bool) -> None:
+def _explain(lab: Lab, progress: Progress, verbose: bool, blocked: bool) -> None:
     step = lab.steps[progress.passed]
-    say(f"{progress.problem}\n")
-    say(f"Step {progress.passed + 1} {styled(step.title, BOLD)}: {step.goal}")
-    if not verbose:
+    issue = progress.issue
+    if not blocked:
+        say(f"Step {progress.passed + 1} · {styled(step.title, BOLD)}")
+        say(f"Goal   {step.goal}\n")
+    if issue and issue.detail:
+        say(issue.detail)
+    if verbose or not issue or not issue.detail:
+        say(progress.problem or "No diagnostic from the test tool.")
+    if not verbose and issue and issue.kind == "read_budget":
+        say("  Compare statement costs in pg_stat_statements. Sort by shared_blks_hit + shared_blks_read.")
+    if issue and issue.action:
+        label = "Inspect" if issue.action.startswith("app ") else "Next"
+        note(f"{label}   {invocation(issue.action)}")
+    if not verbose and not blocked and (not issue or not issue.action):
         command = "check -v" if state.recall("lab") == lab.id else f"check {lab.id} -v"
-        say(styled(f"{invocation(command)}   full requests and responses", DIM))
+        say(styled(f"Rerun with details   {invocation(command)}", DIM))
 
 
 def _congratulate(lab: Lab) -> None:

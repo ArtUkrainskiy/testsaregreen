@@ -74,14 +74,34 @@ social/01-profiles Profiles and registration · db postgres · service http://lo
   · 4 register   Registration and profile
   ...
 
-error: Assert failure
-  --> tracks/social/01-profiles/tests/stage1/12-interests.hurl:12:0
-  ...
-Step 3 The interest tree: At most 3 levels, path to the root, a move takes the subtree, cycles are a 422.
+Last 2/8 · best 2/8
+Step 3 · The interest tree
+Goal   At most 3 levels, path to the root, a move takes the subtree, cycles are a 422.
+
+POST /interests
+  $.path count    expected 3    got 2    (line 22)
+Test   /path/to/testsaregreen/tracks/social/01-profiles/tests/stage1/12-interests.hurl:22
+Rerun with details   ./poly check -v
 ```
 
 Each run repeats earlier steps and stops at the first failure. The runner loads the required reference data
-through your API before each step. Use `./poly check -v` for full requests and responses.
+through your API before each step. For an HTTP assertion, open the file at the printed line to inspect
+the setup and the exact condition. A parallel step shows one failing request and counts the remaining
+assertions. `./poly check -v` executes the checks again with a full trace. A race can give different
+results on the next run.
+
+If the environment blocks the first step, Poly tells you what is missing and leaves the score unset.
+If the service disappears after a step succeeds, that step still counts. Use `./poly progress` to see
+the latest result, including numeric comparisons when available, without sending another request.
+
+When a step has a limit, `./poly check` and `./poly progress` show the measured value and target.
+For example, a feed query can return the right posts and still read too many database pages.
+A counter check compares the count with the actual list. It has no latency score.
+
+`4,500 → 1,300 pages/request` means the previous attempt read 4,500 pages per request and this one
+read 1,300. Poly compares consecutive attempts in the same working copy when the lab tests, database
+engine, runner limits and measurement match. For HTTP deadlines it compares the slowest timed request
+only when the number of timed requests matches. Local timings vary with machine load.
 
 `./poly watch` repeats checks on a service restart or code change. Press `r` to retry or `q` to quit.
 `./poly start` remembers your lab. Pass a different lab to check it directly, for example `./poly check social/02`.

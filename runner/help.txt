@@ -2,7 +2,7 @@ poly — short for polygon, the practice ground: the runner of testsaregreen
 
 Projects:
   poly                                choose a project and an action in a terminal
-  poly progress [lab]                 steps, recent attempts and next action, even offline
+  poly progress [lab]                 latest failure, recent attempts and next action, even offline
   poly projects                       list independent working copies, progress and services
   poly start                          resume here, or choose a project or lab from the menu
   poly start <lab> --dir <path>       create a project, or resume that working copy
@@ -59,7 +59,7 @@ Monitoring (optional, next to any lab; about 0.5 GB of memory, with telemetry 0.
   poly monitor status|down            the addresses; stop it (the history and your dashboards are kept)
 
 Working on a lab (the lab is remembered by `poly start`):
-  poly check [lab] [-v]               run the steps up to the first failure. Git stays untouched.
+  poly check [lab] [-v]               stop at the first failure. Use -v to rerun with a full trace.
   poly check [lab] --all              this lab and every lab before it (they share one service)
   poly watch [lab]                    keep checking: re-run on service restart or code change
                                       ([r] re-run, [q] quit)

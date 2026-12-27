@@ -24,18 +24,28 @@ class Social(RunnerCase):
             return '{"items":[{"id":"new"}]}'
 
         self.replace(net, "request", answer)
-        requests, problem = social.fanout("run")
+        measures = []
+        requests, problem = social.fanout("run", measures)
+        self.assertEqual([(m.value, m.limit) for m in measures], [(59, 60)])
         self.assertGreater(requests, 61)
         self.assertIn("forun_u60", problem)
         self.assertNotIn("forun_u59", problem)
         self.assertEqual(now[0], 8)
+
+    def test_first_observation_of_the_last_feed(self):
+        self.replace(net, "request", lambda *_, **__: '{"id":"new","items":[{"id":"new"}]}')
+        clock = iter([3.0, 3.25])
+        self.replace(social.time, "monotonic", lambda: next(clock, 3.5))
+        measures = []
+        self.assertEqual(social.fanout("run", measures), (61, ""))
+        self.assertEqual([(m.value, m.limit) for m in measures], [(60, 60), (500, 5000)])
 
     def test_fanout_is_part_of_the_step(self):
         lab = labs.find("social/05")
         self.shell.on("orange-opensource/hurl", out="Executed requests: 250\n")
         with mock.patch.object(social, "fanout", return_value=(61, "late viewer")) as fanout:
             outcome = testing.run_step(lab, lab.steps[-1], "run", [])
-        fanout.assert_called_once_with("run")
+        fanout.assert_called_once_with("run", mock.ANY)
         self.assertFalse(outcome.passed)
         self.assertEqual(outcome.requests, 311)
 
@@ -62,6 +72,11 @@ class Social(RunnerCase):
         for report in ("", "{}", '{"entries":[]}'):
             self.assertTrue(social.scheduled(report))
 
+    def test_delivery_intervals_are_relative_to_publication(self):
+        measures = []
+        self.assertEqual(social.scheduled(self.report("10.5", "14.5"), measures), "")
+        self.assertEqual([(m.value, m.limit) for m in measures], [(500, 2000), (4500, 5000)])
+
     def test_green_hurl_with_late_push_is_red(self):
         lab = labs.find("social/07")
         self.shell.on("15-setup.hurl", err="Executed requests: 5\n")
@@ -71,3 +86,4 @@ class Social(RunnerCase):
         self.assertFalse(result.passed)
         self.assertIn("push", result.output)
         self.assertEqual(result.requests, 24)
+        self.assertEqual(result.measures[-1].value, 6000)

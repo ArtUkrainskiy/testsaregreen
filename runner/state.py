@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Optional
+from typing import Any, Iterable, Iterator, Optional, TypedDict
 
 from . import config, docker, labs, services, shell
 from .errors import PolyError
@@ -67,32 +67,73 @@ def worktree_stamp(root: Path) -> str:
     return digest.hexdigest()
 
 
+class Attempt(TypedDict, total=False):
+    passed: int
+    reason: str
+    summary: str
+    blocked: bool
+    test: str
+    measurements: dict[str, Any]
+
+
+def _check_path(lab: labs.Lab, started: datetime) -> Path:
+    return config.POLY_DIR / "checks" / lab.id / (started.strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+
+
+def check_record(lab: labs.Lab, started: Optional[str]) -> dict[str, Any]:
+    if not started:
+        return {}
+    try:
+        data = json.loads(_check_path(lab, datetime.fromisoformat(started)).read_text())
+        return data if isinstance(data, dict) and data.get("lab") == lab.id else {}
+    except (OSError, ValueError):
+        return {}
+
+
 @contextmanager
-def attempt(lab: labs.Lab) -> Iterator[dict[str, int]]:
+def attempt(lab: labs.Lab) -> Iterator[Attempt]:
     """Check holds the workspace lock. A failed build must not inherit a previous pass."""
     started = datetime.now(timezone.utc)
-    path = config.POLY_DIR / "checks" / lab.id / (started.strftime("%Y%m%dT%H%M%S%fZ") + ".json")
+    path = _check_path(lab, started)
     key = f"attempt-{lab.id}"
     record: dict[str, Any] = {"lab": lab.id, "started": started.isoformat(), "total": len(lab.steps)}
-    changes = {key: "incomplete", f"started-{lab.id}": started.isoformat()}
+    changes = {key: "incomplete", f"started-{lab.id}": started.isoformat(),
+               f"summary-{lab.id}": "", f"reason-{lab.id}": "", f"test-{lab.id}": ""}
     if config.PROJECT_ROOT:
         changes[f"files-{lab.id}"] = worktree_stamp(config.PROJECT_ROOT)
     write_json(path, {**record, "status": "incomplete"})
     _update(changes)
-    result: dict[str, int] = {}
+    result: Attempt = {}
     try:
         yield result
     except BaseException as exc:
         status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "error"
-        write_json(path, {**record, "status": status})
-        remember(key, status)
+        _finish_attempt(lab, record, path, result, status)
         raise
+    status = "blocked" if result.get("blocked") else ("passed" if result["passed"] == len(lab.steps) else "failed")
+    _finish_attempt(lab, record, path, result, status)
+
+
+def _finish_attempt(lab: labs.Lab, record: dict[str, Any], path: Path, result: Attempt, status: str) -> None:
+    key = f"attempt-{lab.id}"
+    record["status"] = status
+    values = {key: status}
+    for field, value in (("reason", result.get("reason")), ("summary", result.get("summary")), ("test", result.get("test"))):
+        if value:
+            record[field] = " ".join(value.splitlines())[:512]
+            values[f"{field}-{lab.id}"] = record[field]
+    if status not in ("passed", "failed"):
+        write_json(path, record)
+        _update(values)
+        return
+    if result.get("measurements"):
+        record["measurements"] = result["measurements"]
     passed = result["passed"]
     score = f"{passed}/{len(lab.steps)}"
     if passed < len(lab.steps):
         record["step"] = lab.steps[passed].id
-    write_json(path, {**record, "passed": passed, "status": "passed" if passed == len(lab.steps) else "failed"})
-    values = {key: score, "last-check": f"{lab.id} {passed}"}
+    write_json(path, {**record, "passed": passed})
+    values.update({key: score, "last-check": f"{lab.id} {passed}"})
     best = f"best-{lab.id}"
     if passed >= int((recall(best) or "0").split("/")[0]):
         values[best] = score

@@ -10,10 +10,11 @@ const KINDS = {      // the share of the feeds, the readers, and what they are
   silent: [0.35, 6001, 6200, "follows 3 authors who no longer write"],
   newcomer: [0.25, 7001, 7999, "follows nobody yet"],
 };
+const MAX_DROPPED = 10;
 const thresholds = {
   http_req_failed: [CHECK ? "rate==0" : "rate>=0"],
   "http_reqs{scenario:feeds}": ["count>=0"], "http_reqs{scenario:profiles}": ["count>=0"],
-  dropped_iterations: [CHECK ? "count<10" : "count>=0"],
+  dropped_iterations: [CHECK ? `count<${MAX_DROPPED}` : "count>=0"],
 };
 for (const k of [...Object.keys(KINDS), "profile"]) thresholds[`http_req_duration{kind:${k}}`] = [CHECK ? `p(95)<${LIMIT}` : "p(95)>=0"];
 const at = (rate, exec) => ({ executor: "constant-arrival-rate", exec, rate, timeUnit: "1s", duration: CHECK ? "15s" : "30s", preAllocatedVUs: CHECK ? 20 : 8, maxVUs: CHECK ? 20 : 8 });
@@ -34,14 +35,20 @@ export function feed() {
 export function profile() { open(`/users/${someone(1, 4000)}`, "user_1", "profile"); }
 
 export function handleSummary(data) {
+  const measures = [];
   const ms = (v) => (!v ? "-" : `${Math.round(v)} ms`).padStart(10);
   let out = `${"".padEnd(52)}${"median".padStart(10)}${"95%".padStart(10)}${"slowest".padStart(10)}\n`;
   for (const [k, what] of [...Object.entries(KINDS).map(([k, v]) => [k, `feed: ${k}, ${v[3]}`]), ["profile", "a profile"]]) {
     const m = data.metrics[`http_req_duration{kind:${k}}`], v = m ? m.values : {};
+    if (CHECK && v["p(95)"] != null) measures.push([`${k} p95`, v["p(95)"], "ms", "<", LIMIT]);
     out += `${what.padEnd(52)}${ms(v.med)}${ms(v["p(95)"])}${ms(v.max)}${CHECK ? (v["p(95)"] < LIMIT ? "   ok" : "   TOO SLOW") : ""}\n`;
   }
   const f = data.metrics.http_req_failed, n = data.metrics.http_reqs.values.count, d = data.metrics.dropped_iterations;
   const dropped = d ? d.values.count : 0;
   out += `${n} requests, ${Math.round(f.values.rate * n)} answered with an error${dropped ? `; ${dropped} more were not sent: all ${CHECK ? 40 : 16} people were still waiting` : ""}\n`;
+  if (CHECK) {
+    measures.push(["Failed requests", Math.round(f.values.rate * n), "", "==", 0], ["Dropped iterations", dropped, "", "<", MAX_DROPPED]);
+    out += `poly-measures ${JSON.stringify(measures)}\n`;
+  }
   return { stdout: out };
 }

@@ -45,6 +45,19 @@ for folder in tracks/incidents/[0-9]*/; do
   [ "$code" = 1 ] || fail "$lab: the broken service has passed (exit $code)"
   grep -q "✓ 1 " "$output" || fail "$lab: the first step has to pass on the given service"
   grep -q "← you are here" "$output" || fail "$lab: no step is red, something else went wrong"
+  # A stopped service or a broken test tool must not count as reproducing the incident.
+  record="$POLY_HOME/projects/$(cat "$project/.poly/id")/state"
+  reason=$(awk -F= -v key="reason-$lab" '$1 == key {print $2}' "$record")
+  case "$reason" in
+    assertion|read_budget|load) ;;
+    *) fail "$lab: expected a contract or performance failure, got '${reason:-no reason}'" ;;
+  esac
+  case "$lab" in
+    incidents/01-*) grep -Eq '(Timed request|Slowest of [0-9]+ timed requests) .*target < 1,000' "$output" || fail "$lab: missing HTTP deadline" ;;
+    incidents/02-*) if grep -q '  target ' "$output"; then fail "$lab: unexpected performance score"; fi ;;
+    incidents/03-*) grep -q 'Database reads .*pages/request' "$output" || fail "$lab: missing read budget" ;;
+    incidents/04-*) grep -q 'Release p99 .*target < 1,000' "$output" || fail "$lab: missing k6 summary" ;;
+  esac
   ./poly --project "$project" app down
   ./poly --project "$social" db status | grep 'engine: postgres (healthy)' >/dev/null || fail "social was stopped"
   [[ -z $(git -C "$project" ls-files) ]] || fail "$lab: files were staged or committed"

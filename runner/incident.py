@@ -92,10 +92,18 @@ def require(text: Optional[str] = None) -> Lab:
     return lab
 
 
+class MissingServices(PolyError):
+    def __init__(self, lab: Lab, missing: list[str]):
+        self.summary = f"Missing services for {lab.id} · {', '.join(missing)}"
+        super().__init__(f"{self.summary}. Start the incident first with ./poly start {lab.id}")
+
+
 def require_services(lab: Lab) -> None:
     up = docker.running_services()
-    if "postgres" not in up or (needs_push(lab) and "push" not in up):
-        raise PolyError(f"start the incident first: ./poly start {lab.id}")
+    required = [lab.description.fields["engine"]]
+    required.extend(s.name for s in services.of_kind(services.MOCK) if s.name in lab.requires)
+    if missing := [name for name in required if name not in up]:
+        raise MissingServices(lab, missing)
 
 
 def _working_readme(lab: Lab) -> str:
