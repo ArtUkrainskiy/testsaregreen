@@ -78,12 +78,13 @@ def _start_incident(lab: Lab) -> None:
     incident.deploy(lab)
     monitoring.follow()
     folder = config.short(lab.path)
+    working = config.short(incident.code(lab))
     second = f" and {incident.url(2)} (two copies)" if incident.copies(lab) > 1 else ""
     say(f"\n{styled(lab.heading, BOLD)}  ({lab.id})\n")
     if incident.is_release(lab):
         second = " is the version in production; your release comes next to it"
-    _table([("The ticket", f"{folder}/README.md"), ("The promises", f"{folder}/contract/openapi.yaml"),
-            ("The code", f"{config.short(incident.code(lab))}/"), ("The service", incident.url(1) + second)])
+    _table([("The ticket", f"{working}/README.md"), ("The promises", f"{folder}/contract/openapi.yaml"),
+            ("The code", f"{working}/"), ("The service", incident.url(1) + second)])
     say()
     _table([("./poly reproduce", "see the incident"),
             ("./poly check", "is it repaired? (builds and starts what you have changed)"),

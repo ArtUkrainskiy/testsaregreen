@@ -77,7 +77,7 @@ def diff() -> None:
     """What the learner has changed in the service."""
     lab = incident.require()
     folders = [str(incident.given_code(lab)), str(incident.code(lab))]
-    result = shell.run(["diff", "-ruN", "-x", "__pycache__", "-x", ".git", *folders], check=False)
+    result = shell.run(["diff", "-ruN", "-x", "__pycache__", "-x", ".git", "-x", "README.md", *folders], check=False)
     if result.code > 1:              # 1 means "they differ"
         raise shell.CommandFailed(result)
     say(result.out.replace(f"{config.ROOT}/", "") or "nothing is changed yet")

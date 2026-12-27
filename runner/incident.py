@@ -8,11 +8,14 @@ more, copy 2 is the learner's. See the last section."""
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import shutil
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 from uuid import UUID
 
 from . import config, docker, engines, k6, net, services, shell, state
@@ -90,11 +93,34 @@ def require_services(lab: Lab) -> None:
         raise PolyError(f"start the incident first: ./poly start {lab.id}")
 
 
+def _working_readme(lab: Lab) -> str:
+    """Keep the ticket in tracks/ as the source, with links relative to the learner's copy."""
+    folder = code(lab).resolve()
+    root = quote(os.path.relpath(config.ROOT, folder))
+    ticket = (lab.path / "README.md").read_text()
+    ticket = ticket.replace("](contract/", f"]({root}/tracks/{lab.id}/contract/")
+    ticket = ticket.replace(f"]({lab.description.fields['service']}/", "](")
+    ticket = ticket.replace(f"solutions/{lab.id}", shlex.quote(os.path.relpath(folder, config.ROOT)))
+    setup = (
+        f"Run `./poly` commands from the [project root]({root}/). Edit the service in this folder.\n\n"
+        f"**PostgreSQL (DBeaver)** · Host `127.0.0.1` · Port `{services.ALL['postgres'].port}` · "
+        f"Database `{database(lab)}` · Username `polygon` · Password `polygon`.\n"
+        "Use `./poly app shell` to open the same database in psql."
+    )
+    return ticket.replace("## What to do\n", f"## What to do\n\n{setup}\n", 1)
+
+
 def copy_code(lab: Lab) -> None:
-    if code(lab).exists():
-        return
-    shutil.copytree(given_code(lab), code(lab))
-    ok(f"the service's code is yours now: {config.short(code(lab))}")
+    folder = code(lab)
+    if not folder.exists():
+        shutil.copytree(given_code(lab), folder)
+        ok(f"the service's code is yours now: {config.short(folder)}")
+    # Older copies have no ticket. Leave any notes the learner has made in place.
+    readme = folder / "README.md"
+    if not readme.exists():
+        text = _working_readme(lab)
+        with readme.open("x") as file:
+            file.write(text)
 
 
 def build_service(lab: Lab) -> str:

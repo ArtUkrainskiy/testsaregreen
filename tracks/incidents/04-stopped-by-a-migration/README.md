@@ -43,7 +43,7 @@ tag/users.py, tag/main.py            profiles; HTTP: routes, errors, the access 
 ```
 
 400,000 posts, 800,000 comments. What is new in 2.4:
-`diff -ru tracks/incidents/04-stopped-by-a-migration/production solutions/incidents/04-stopped-by-a-migration`.
+`diff -ru -x README.md tracks/incidents/04-stopped-by-a-migration/production solutions/incidents/04-stopped-by-a-migration`.
 
 You may change everything in 2.4 except the API, the way it migrates included: several files, another `migrate()`, work after the start. You cannot change
 2.3 (`production/`): it is what runs, and it has to go on until the last person has left it. The report belongs to somebody else: it may not be cut off.

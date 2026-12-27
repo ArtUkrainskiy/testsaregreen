@@ -1,12 +1,15 @@
 """poly check, the steps, races, commits, watch"""
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
+from unittest.mock import patch
+from urllib.parse import unquote
 
 from support import GATEWAY_INCIDENT, LIKES, RunnerCase, net, services, shell, state
 
 from runner import engines, incident, labs, solution, testing
-from runner.commands import app, check, infra, watch
+from runner.commands import app, check, infra, start, watch
 from runner.errors import PolyError
 
 HURL = "orange-opensource/hurl"
@@ -205,6 +208,51 @@ class Watch(RunnerCase):
         self.assertTrue(watch.changed_since(self.solutions, 200))
 
 
+class IncidentWorkspace(RunnerCase):
+    def setUp(self):
+        real = shell._execute
+        super().setUp()
+        self.replace(shell, "_execute", real)  # use the real diff on the temporary solutions
+
+    @patch.dict(os.environ, POLY_PG_PORT="15499")
+    def test_each_ticket_has_the_right_database_and_local_links(self):
+        for lab in labs.all_labs():
+            if not lab.is_incident:
+                continue
+            with self.subTest(lab=lab.id):
+                incident.copy_code(lab)
+                folder = incident.code(lab)
+                ticket = (folder / "README.md").read_text()
+                for text in (lab.heading, "## The ticket", "## What is checked", "15499", incident.database(lab)):
+                    self.assertIn(text, ticket)
+                links = [(folder / unquote(link)).resolve() for link in re.findall(r"\]\(([^)]+)\)", ticket)]
+                self.assertIn(lab.path / "contract/openapi.yaml", links)
+                if (folder / "CHANGELOG.md").exists():
+                    self.assertIn(folder / "CHANGELOG.md", links)
+
+    def test_start_adds_a_missing_ticket_and_keeps_notes_and_code(self):
+        folder = incident.code(GATEWAY_INCIDENT)
+        folder.mkdir(parents=True)
+        (folder / "Dockerfile").write_text("mine")
+        incident.copy_code(GATEWAY_INCIDENT)
+        ticket = folder / "README.md"
+        self.assertIn(GATEWAY_INCIDENT.heading, ticket.read_text())
+        ticket.write_text("my notes")
+        incident.copy_code(GATEWAY_INCIDENT)
+        self.assertEqual(ticket.read_text(), "my notes")
+        self.assertEqual((folder / "Dockerfile").read_text(), "mine")
+
+    def test_diff_shows_service_changes_without_the_ticket(self):
+        state.remember("lab", GATEWAY_INCIDENT.id)
+        incident.copy_code(GATEWAY_INCIDENT)
+        app.diff()
+        self.assertIn("nothing is changed yet", self.printed())
+        (incident.code(GATEWAY_INCIDENT) / "Dockerfile").write_text("mine\n")
+        app.diff()
+        self.assertIn("+mine", self.printed())
+        self.assertNotIn("/README.md", self.printed())
+
+
 class Incident(RunnerCase):
     def setUp(self):
         super().setUp()
@@ -239,11 +287,9 @@ class Incident(RunnerCase):
         incident.deploy(two)
         self.assertFalse(self.shell.ran("docker run -d"))
 
-    def test_the_learners_code_is_never_overwritten(self):
-        mine = incident.code(GATEWAY_INCIDENT) / "Dockerfile"
-        mine.write_text("mine")
-        incident.copy_code(GATEWAY_INCIDENT)
-        self.assertEqual(mine.read_text(), "mine")
+    def test_start_points_to_the_working_ticket(self):
+        start.start(["incidents/02"])
+        self.assertIn(str(self.solutions / "incidents/02-wrong-counters/README.md"), self.printed())
 
     def test_problems(self):
         self.shell.on("docker build", code=1, err="SyntaxError")

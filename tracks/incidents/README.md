@@ -25,6 +25,9 @@ pushes. They are independent: take them in any order.
 ./poly solve incidents/01     # walkthrough, with measurements and interview questions — LAST
 ```
 
+`./poly start` puts a `README.md` next to your code with the ticket, the checks and the PostgreSQL connection settings.
+You can keep notes there. Starting again adds a missing README and leaves existing files alone.
+
 Work as you would on call. First the symptom, then the evidence (the log of the service, what the database is doing at
 that moment), then the cause, and only then the code. Write down what you think the cause is **before** you repair it: the
 walkthrough is worth more when you can compare.
