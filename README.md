@@ -1,204 +1,60 @@
-# Tests are green
+# Tests are green. But production is on fire.
 
 [![CI](https://github.com/ArtUkrainskiy/testsaregreen/actions/workflows/ci.yml/badge.svg)](https://github.com/ArtUkrainskiy/testsaregreen/actions/workflows/ci.yml)
+[Website](https://testsaregreen.com/) · [Local setup](docs/local-guide.md) · [Incidents](tracks/incidents/) · [System design labs](tracks/social/) · [MIT](LICENSE)
 
-A practice ground for **designing and optimising databases from an API contract**.
+**Practice the production work you rarely get to repeat.** Build a service or take over a running one. Reproduce a failure, change the code and measure how your decisions hold up under load.
 
-You are given an API contract (JSON in and out), raw reference data, and a request flow. You:
-design the DB → write a thin service (CRUD) → pass the contract tests → survive the load →
-profile and optimise. The same tasks can be solved on **PostgreSQL, MySQL or MongoDB** and compared.
+Built for mid-level through staff software engineers practicing system design, site reliability engineering (SRE) and incident response. All labs are free and run on your machine.
 
-Not a beginner course: it assumes you already write SQL. Built for practice and interview prep.
+## Your first incident · A one-column migration takes the app down
 
-## Quick start
+Release 2.4 passes the contract tests on a quiet database. During the day, an analyst runs a report while 2.3 is still taking writes. Eight seconds into the exercise, 2.4 starts. Suddenly even requests to 2.3 time out. **What would you stop first?**
 
-All you need is **Docker** (with Compose v2) and **Python 3.9+** (only its standard library). Hurl, the seeding scripts and the DBs run in containers;
-nothing else to install. Windows: run it from WSL2.
+You need Git, Docker with Compose v2 and Python 3.9+ (WSL2 on Windows). The Python service, PostgreSQL, test tools and data come with the [ticket](tracks/incidents/04-stopped-by-a-migration/). Keep ports 8080, 18082 and 15432 free or [change them](docs/local-guide.md#ports-and-access).
 
 ```bash
-git clone https://github.com/ArtUkrainskiy/testsaregreen.git && cd testsaregreen
-
-./poly setup postgres                # once: checks the environment, pulls the DB image + tools, creates .env
-./poly start social/01               # starts the DB and shows the task
+git clone https://github.com/ArtUkrainskiy/testsaregreen.git
+cd testsaregreen
+./poly start incidents/04
+./poly reproduce
 ```
 
-`setup` without arguments takes the DB from `POLY_DB` (postgres by default), `setup all` pulls all three.
-`poly` is short for *polygon*, the practice ground; `./poly help` lists all commands.
-You can switch DBs at any time: `./poly start social/01 mysql` pulls the missing image itself.
+1. **Observe the failure.** Watch the 60-second run. In another terminal, use `./poly app shell` to inspect PostgreSQL while requests are stuck. Record who is waiting for whom.
+2. **Repair the release.** Open `solutions/incidents/04-stopped-by-a-migration/README.md` and edit the code next to it. Leave the running 2.3 code alone. `./poly hint` gives one clue at a time.
+3. **Prove it.** Run `./poly check` to rebuild and test. The report must finish, requests must succeed with p99 under one second, and 2.4 must see writes made through 2.3.
+4. **Compare.** Run `./poly reproduce` again. Then read `./poly solve incidents/04` for the walkthrough and interview questions. Run `./poly stop` to shut down the containers and keep your data.
 
-Then write the service in any language at `http://localhost:8080` (`GET /health` → 200),
-connecting to the DB with the string `./poly start` printed.
+## Choose an incident by the skill you want to practice
 
-## Working on a lab: step by step
+Each ticket stands alone. Run `./poly labs` for the full catalog. To try one of these examples, run its start command from the repository root, then `./poly reproduce`.
 
-A lab is split into steps (`lab.yaml`): the service is up → countries and languages → the interest tree →
-registration → … You make one step green, commit, move on. Day to day you need one command:
+| Skill | What users see | Start |
+| --- | --- | --- |
+| [Failure isolation and delivery guarantees](tracks/incidents/01-slow-gateway/) | A slow push provider freezes profile reads. Can you also survive a process crash without losing or duplicating a push? | `./poly start incidents/01` |
+| [Transactions and idempotency](tracks/incidents/02-wrong-counters/) | Every request succeeds, yet the like count disagrees with the list. Fix concurrent writes, repeated taps and old data. | `./poly start incidents/02` |
+| [Latency and capacity](tracks/incidents/03-slow-feed/) | A feed works on staging and stalls on 800,000 posts. Keep p95 below 500 ms under load for different kinds of readers. | `./poly start incidents/03` |
+| [Online schema changes](tracks/incidents/04-stopped-by-a-migration/) | A release blocks the old version. Keep both versions working while the report runs. | `./poly start incidents/04` |
+
+## Design a system and live with your decisions
+
+In [a series of connected labs](tracks/social/) you build the backend of **#TAG**, a photo-sharing service. Start with profiles and an HTTP contract. Later, a block must change what a reader sees in their feed, and a spike in likes must leave the counts correct. Earlier decisions carry over.
 
 ```bash
-./poly check                         # which steps are green, what is broken, what to do next
+./poly start social/01 postgres
 ```
 
-```
-social/01-profiles Profiles and registration · db postgres · service http://localhost:8080
+Write your service in any language using PostgreSQL, MySQL or MongoDB. Return HTTP 200 from `GET /health` on port 8080, then run `./poly check`. Use `./poly check --all` as the service grows.
 
-  ✓ 1 health     The service is up          1 req
-  ✓ 2 reference  Countries and languages    9 req
-  ✗ 3 interests  The interest tree          ← you are here
-  · 4 register   Registration and profile
-  ...
+**Measure a design change.** In labs 02–04, implement the import API and load generated history. The [posts lab](tracks/social/02-posts/) starts with 50,000 users and over 420,000 posts. Compare two designs on the same snapshot with k6, then verify the answers again. The reports show the cost of your choices on your machine.
 
-error: Assert failure
-  --> tracks/social/01-profiles/tests/stage1/12-interests.hurl:12:0
-  ...
-Step 3 The interest tree: At most 3 levels, path to the root, a move takes the subtree, cycles are a 422.
-```
+## Rehearse for a system design interview
 
-- every run re-checks all the previous steps: a regression is visible at once;
-- the steps after the first red one are not run; `./poly check -v` shows full requests and responses;
-- when a new step turns green, `check` offers to commit your code: `social/01-profiles · step 2/8 reference ✓`.
-  That history is also your progress;
-- the reference data a step relies on is loaded through your API right before it (countries and
-  languages before the reference step, and so on).
+Pick one [incident](tracks/incidents/#interview-practice) and keep the walkthrough closed. Sketch the request path, predict where it will fail and test your prediction. Bring a before-and-after measurement to the discussion. Explain one alternative you rejected, how you would roll out the change and which signal would make you roll it back.
 
-Or keep `./poly watch` open in a terminal pane: it re-runs `check` when your service restarts or your code
-changes (`r` re-run, `c` commit, `q` quit). The lab is remembered by `./poly start`; to check another one,
-pass it: `./poly check social/02`.
+## Find your way around
 
-At the end: `./poly solve social/01` — the walkthrough and interview questions. Read it LAST.
-`./poly test social/01` runs all the contract tests at once, without steps.
-
-### Where to write code
-
-In **your own git repo inside `solutions/`** (the folder is in the polygon's `.gitignore`):
-
-```bash
-git clone git@github.com:<you>/my-testsaregreen-solutions.git solutions   # or: mkdir solutions && git -C solutions init
-```
-
-The commits after green steps go there. One repo for everything is fine — say, a folder per theme and DB
-(`solutions/social-postgres/`). Another place: set `POLY_SOLUTION_DIR` in `.env`.
-Automatic commits require that directory itself to be the root of your Git repository.
-
-### JetBrains
-
-Open the polygon root as the project: `solutions/` is picked up as a second git root. Ready-made run
-configurations are in `.run/` (the "testsaregreen" folder in the Run menu): `poly check`, `poly check -v`, `poly watch`,
-`poly db up / shell / reset`. Paths in the errors (`tracks/.../12-interests.hurl:12`) are clickable.
-
-## Monitoring
-
-Optional, next to any lab: `./poly monitor up` starts Prometheus and Grafana with dashboards for the running DB and the machine,
-`./poly monitor up --telemetry` also takes the traces and logs of your service (OpenTelemetry, Jaeger, Loki). On a big project you find the
-slow statement on a dashboard and the slow call in a trace; `EXPLAIN` comes last. How to connect your service and where to look:
-[infra/monitoring/README.md](infra/monitoring/README.md).
-
-## Themes
-
-| Theme | Level | Status |
-|---|---|---|
-| [#TAG social network](tracks/social/) | from simple to medium | labs 01–08 ready (stage 1: correctness); stage 2 (volume and load) for 02, 03, 04 |
-| [Incidents](tracks/incidents/) | medium | a ready-made service to repair, no other lab needed: 01 an external call froze the app, 02 counters drift under load, 03 the feed is slow after a release, 04 a migration stopped the service |
-| Ticket booking | from medium to hard | later |
-| Marketplace (a ready-made system to improve) | expert | later |
-
-The plan and the open questions are in [BACKLOG.md](BACKLOG.md) (the author's working notes, in Russian).
-
-## Commands
-
-Commands that change the running database or depend on a consistent dataset take a lock in `.poly/`.
-While an import runs, a second import, a reset or a check in this workspace will stop with a message.
-Press `r` in `./poly watch` to retry after the import finishes.
-
-```
-./poly start <lab> [db]
-                             start what the lab needs and show the task
-./poly stop [--wipe]         stop everything (data is kept; --wipe deletes it)
-./poly status                what is running and how to connect
-./poly setup [service|all]   prepare the environment (images of the chosen services or all)
-./poly doctor                check the environment
-./poly uninstall             remove everything: containers, DB data, images (with confirmation)
-./poly db up|down|status|url|shell|reset|logs
-./poly db down --wipe        delete only the running DB's volume (including incident databases on PostgreSQL)
-./poly cache|queue up|down|url|shell|reset
-./poly mock up|down|url|logs|mode|reset   mocks of external systems (push gateway, search cluster)
-./poly monitor up|down|status   optional: Prometheus, Grafana, dashboards; --telemetry: traces and logs of your service
-./poly check [-v]            step by step: what is green, what is next, commit on a new green step
-./poly check --all           this lab and all the labs before it: did anything break?
-./poly verify                stage 2: are the answers right on the imported data, before and after a load?
-./poly reproduce | app | hint   incidents: show the problem, the given service, the next hint
-./poly watch                 the same, re-run on service restart or code change
-./poly labs                  list of labs
-./poly test <lab> [-v]       all contract tests at once
-./poly seed <lab>            only load the reference data
-./poly solve <lab> [--stage 2]   walkthrough
-```
-
-Something is wrong with the runner itself? `./poly --debug <command>` shows every command it runs; the same is always
-written to `.poly/log/poly.log`. More: [runner/README.md](runner/README.md).
-
-`./poly help` is the full reference. Settings (ports, default DB, the service URL) are in `.env`;
-the template is `.env.example`.
-
-## How it is built
-
-```
-poly, runner/            the runner, in Python; how it works and how to debug it: runner/README.md
-infra/compose.yml        PostgreSQL 17 / MySQL 8.4 / MongoDB 8.0 (replica set), equal CPU/RAM limits;
-                         a cache, Valkey 8; a queue, Redpanda (Kafka API)
-infra/db/*               configs: pg_stat_statements + auto_explain, slow log + performance_schema, profiler
-infra/monitoring/        optional: Prometheus, Grafana and its dashboards, the OpenTelemetry collector
-tools/mocks/push.py      a mock push gateway: records every call, fails on command (`poly mock mode`)
-tools/mocks/search.py    a mock search cluster: versioned documents, fails on command
-tests/                   tests of the polygon itself: python3 -m unittest discover tests
-tools/seed.py            loads reference data through the lab's API (the schema is yours, the harness does not know it)
-tracks/<theme>/<lab>/
-  README.md              the task
-  lab.yaml               steps: which tests and which reference data each one needs;
-                         `requires:` what to start besides the DB; [files] in brackets run in parallel
-                         @fanout checks all 60 feeds on one deadline; @scheduled:file checks the timestamps in Hurl's report
-  contract/openapi.yaml  the contract
-  fixtures/              raw reference data + seed.json (which requests load it)
-  tests/stageN/*.hurl    contract tests (black box over HTTP)
-  walkthrough.md         walkthrough by DB + interview questions
-```
-
-The tests do not look at your schema. They check behaviour: correctness and integrity (attempts to break the data
-through the API). Stage 2 of a lab adds volume: years of generated history imported through your API, load in
-steps, and a report to compare your own runs — no thresholds to pass (see the lab's README).
-
-## Ports and access
-
-| What | Address | Setting in `.env` |
-|---|---|---|
-| PostgreSQL | `127.0.0.1:15432` | `POLY_PG_PORT` |
-| MySQL | `127.0.0.1:13306` | `POLY_MYSQL_PORT` |
-| MongoDB | `127.0.0.1:17017` | `POLY_MONGO_PORT` |
-| Valkey (Redis protocol) | `redis://127.0.0.1:16379` | `POLY_VALKEY_PORT` |
-| Redpanda (Kafka protocol) | `127.0.0.1:19092` | `POLY_KAFKA_PORT` |
-| Push gateway (mock) | `http://127.0.0.1:18090/push` | `POLY_PUSH_PORT` |
-| Search cluster (mock) | `http://127.0.0.1:18091/docs` | `POLY_SEARCH_PORT` |
-| Grafana, Prometheus, Jaeger, OTLP (optional) | `http://localhost:13000`, `:19090`, `:16686`, `:4318` | `POLY_GRAFANA_PORT`, … |
-| your service | `http://localhost:8080` | `POLY_APP_URL` |
-
-Login/password `polygon` / `polygon`, database `polygon`. One DB runs
-at a time (`./poly db up mysql` stops postgres); the data of each DB and queue is kept in its own volume between
-runs. The cache keeps nothing: it starts empty and evicts when full (64 MB).
-
-On Linux, test containers use `--network host`. On macOS/Windows they reach the service via
-`host.docker.internal`, so there **the service must listen on `0.0.0.0`**, not on `127.0.0.1`.
-
-## Removing everything
-
-```bash
-./poly uninstall                 # containers, volumes with DB data, network and polygon images (the size is shown before removing)
-./poly uninstall --keep-images   # only containers and data, keep images for a quick restart
-```
-
-It shows the list and asks for confirmation (`--yes` skips it). It only touches what belongs to the polygon.
-Volumes must appear in the Compose configuration and carry the project's Compose label. An unlabelled volume
-from an older restore is kept. Back it up before moving its data to a Compose-managed volume.
-An image that another project's container uses is skipped. Delete the repo folder by hand.
-
-## License
-
-[MIT](LICENSE)
+- [Local guide](docs/local-guide.md) covers commands, editor setup, ports, data and cleanup. `./poly help` lists every command.
+- [Monitoring](infra/monitoring/) includes Prometheus and Grafana. Add OpenTelemetry to your service to follow a request across components.
+- [Runner](runner/) explains how the checks work. [Lab definitions](tracks/) contain the tickets, API contracts, fixtures and tests. Your work stays in `solutions/`, ignored by Git.
+- [Tests](tests/) cover the harness. Run `python3 -m unittest discover tests` and `./poly lint` after changing it.

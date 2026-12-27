@@ -1,46 +1,54 @@
-# Incidents
+# Incident response for developers
 
-> You do not build anything here: you get a running service written by someone else, and something is wrong with it.
-> No other lab is needed. What you need: to read Python and SQL. The services are small (a few hundred lines, no
-> framework, no ORM), in Python with PostgreSQL.
+Each ticket comes with a running Python service, PostgreSQL, a way to reproduce the problem
+and tests for the repair. Pick any ticket. You can start here without building the [social service](../social/).
 
-| # | Incident | The symptom |
+| Ticket | Practice | What the tests cover |
 |---|---|---|
-| 01 | [The app froze](01-slow-gateway/) | "Nothing opens, not even profiles" |
-| 02 | [The numbers do not add up](02-wrong-counters/) | "19 likes, and 71 people in the list" |
-| 03 | [The feed is slow since Monday](03-slow-feed/) | "On staging everything answers in 10 ms" |
-| 04 | [A migration stopped the service](04-stopped-by-a-migration/) | "It adds one column. On staging it takes 2 ms" |
-
-More are planned: a table that grows for no reason, deadlocks, duplicate
-pushes. They are independent: take them in any order.
+| [04 · A migration stopped the service](04-stopped-by-a-migration/) | Online schema changes | A report runs during a release. Both versions must handle writes. |
+| [01 · The app froze](01-slow-gateway/) | Dependency failures | A slow gateway, a 503 and a process crash test responsiveness and delivery. |
+| [02 · The numbers do not add up](02-wrong-counters/) | Transactions and idempotency | Two instances handle concurrent and repeated requests. Historical counts must agree too. |
+| [03 · The feed is slow since Monday](03-slow-feed/) | Performance and capacity | Readers follow anywhere from zero to 3,000 authors. The checks limit database work and tail latency. |
 
 ## How it works
 
 ```bash
-./poly start incidents/01     # copies the service to solutions/incidents/…, starts it, PostgreSQL and the rest
-./poly reproduce              # people use the app while it happens: look at what they see
-# … find the cause, repair the code in solutions/incidents/01-slow-gateway/ …
-./poly check                  # builds and restarts the service, then checks the symptom and everything around it
-./poly hint                   # one hint at a time, from "where to look" to "what to do"
-./poly solve incidents/01     # walkthrough, with measurements and interview questions — LAST
+./poly start incidents/04
+./poly reproduce
 ```
 
-`./poly start` puts a `README.md` next to your code with the ticket, the checks and the PostgreSQL connection settings.
-You can keep notes there. Starting again adds a missing README and leaves existing files alone.
+Read the ticket in `solutions/incidents/04-stopped-by-a-migration/README.md`. Edit the code in that
+folder. Starting the same ticket again keeps your files. It restores a missing README.
 
-Work as you would on call. First the symptom, then the evidence (the log of the service, what the database is doing at
-that moment), then the cause, and only then the code. Write down what you think the cause is **before** you repair it: the
-walkthrough is worth more when you can compare.
+1. Reproduce the symptom. Inspect service logs with `./poly app logs -f` and open PostgreSQL with
+   `./poly app shell`. For ticket 04, follow release 2.4 with `./poly app logs 2 -f`.
+2. Write down your hypothesis and what would disprove it. Use `./poly hint` for one clue at a time.
+3. Make a change and run `./poly check`. It rebuilds your copy and stops at the first failing step.
+4. Repeat `./poly reproduce` and compare your measurements. Read `./poly solve incidents/04` last.
 
-- The service runs in a container, built from your folder. `./poly app logs -f`, `./poly app shell` (psql in its
-  database), `./poly app restart`, `./poly app diff` (what you have changed).
-- The schema changes through `migrations/*.sql`, applied in the order of their names when the service starts. A file that
-  has been applied is not applied again: while you experiment, `./poly app reset` gives the database from before the
-  incident back (your code stays).
-- The service has a database of its own: data you have imported for the other labs is not touched. It uses the port of your
-  own service (8080): stop yours first. Some incidents run two copies of the service, the second one on 18082
-  (`POLY_APP2_PORT`). In 04 the first copy is the version in production and the second one your release.
-- The checks look at behaviour only. Several repairs are right; some that make the symptom go away are not, and the checks
-  know the common ones.
-- `solutions/` is not part of this repository. `git init` there, commit the service as you got it, and you will see your
-  repair as a diff.
+## Working with the service
+
+- **Your code.** `./poly app diff` compares your working copy with the starter. For a history of changes,
+  initialize a Git repository inside `solutions/` and commit the starter before editing it.
+- **Your data.** Each incident has its own database. `./poly app reset` resets the data and keeps your code.
+  The migration runner applies `migrations/*.sql` in filename order and skips files already applied.
+  Ticket 04 starts each rollout from the pre-release database.
+- **Ports.** Stop your own service on 8080 first. Tickets 02 and 04 also use 18082 for the second instance.
+  See [local settings](../../docs/local-guide.md#ports-and-access) to change ports.
+- **What counts.** You choose the implementation. The tests check API behavior, delivery and recovery,
+  and some tickets also set limits on latency or database work.
+
+## Interview practice
+
+Before opening the walkthrough, give a teammate a short incident review. Use the following questions
+to go beyond the automated checks. Rollout decisions and trade-offs are for you to defend.
+
+| Ticket | Question to answer with evidence from your run |
+|---|---|
+| 04 | Draw the wait chain during the release. What can you safely stop? After the first 2.4 write, what would a rollback have to preserve? |
+| 01 | A provider accepted a push just before your process died. What can you prove about delivery? Which guarantee depends on the provider? |
+| 02 | Show a pair of concurrent requests that can corrupt the count. How would you repair existing data while writes continue? |
+| 03 | Compare readers with zero and 3,000 follows. Which metric would reveal a regression for the smaller group if the overall p95 stayed flat? |
+
+Record the failing input, one measurement before and after the change, and one alternative you ruled out.
+Finish with a condition that would make you halt the rollout. Re-run the incident to test any claim you can.

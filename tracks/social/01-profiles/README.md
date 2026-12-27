@@ -60,7 +60,7 @@ The steps and their tests are in [`lab.yaml`](lab.yaml).
 
 | Stage | What is checked | Status |
 |---|---|---|
-| 1 — Correctness | the contract, validation, uniqueness, deletion and restore, tree, search, pagination, parallel registrations (~300 requests, 8 steps) | ready: `./poly check` |
+| 1 — Correctness | the contract, validation, uniqueness, deletion and restore, tree, search, pagination, parallel registrations (8 steps) | ready: `./poly check` |
 | 2 — Volume and concurrency | 1M users with skew (half of them in 3 countries, "popular" interests), bulk import from the legacy system, load in steps with a report (no thresholds) | planned |
 
 ## Useful commands

@@ -1,5 +1,10 @@
 poly — short for polygon, the practice ground: the runner of testsaregreen
 
+First session (choose one):
+  poly start incidents/04             repair a live migration, then run `poly reproduce`
+  poly start social/01                build your own service, then run `poly check`
+  poly labs                           browse all available tasks
+
 Getting started:
   poly start <lab> [postgres|mysql|mongo] [valkey] [redpanda]
                                       one command: start what the lab needs and show what to do
@@ -49,14 +54,13 @@ Working on a lab (the lab is remembered by `poly start`):
   poly watch [lab]                    keep checking: re-run on service restart or code change
                                       ([r] re-run, [c] commit, [q] quit)
 
-Incidents (tracks/incidents: a ready-made service with a problem; `poly start incidents/01`):
+Incidents (tracks/incidents: a ready-made service with a problem; `poly start incidents/04`):
   poly reproduce                      show the problem: people use the app while something goes wrong
   poly app restart|logs [2] [-f]|shell  the service: rebuild and restart, its log, psql in its database
   poly app diff|reset|down            your changes; the data as before the incident (code kept); stop it
   poly hint                           the next hint
 
 Labs:
-  poly labs                           list labs
   poly seed <lab>                     load the reference data through YOUR API
   poly test <lab> [--stage N] [--no-seed] [-v]
                                       run the contract tests (Hurl) against your app

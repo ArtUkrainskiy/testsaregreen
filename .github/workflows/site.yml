@@ -3,7 +3,13 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: [site/**, .github/workflows/site.yml]
+    paths:
+      - site/**
+      - tracks/**/lab.yaml
+      - tracks/**/load/stage2.js
+      - tools/site_catalog.py
+      - runner/labs.py
+      - .github/workflows/site.yml
   workflow_dispatch:
 
 permissions:
@@ -23,6 +29,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      - run: python3 -m tools.site_catalog
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

@@ -60,6 +60,14 @@ class Groups(RunnerCase):
 
 
 class RealLabs(RunnerCase):
+    def test_catalog_commands_select_the_right_labs(self):
+        lab_commands.show_labs()
+        rows = [line.split() for line in self.printed().splitlines() if line.strip().startswith("./poly start ")]
+        self.assertEqual([labs.find(row[2]) for row in rows], labs.all_labs())
+        for row in rows:
+            lab = labs.find(row[2])
+            self.assertEqual(row[-2:] == ["load", "testing"], lab.load_script.is_file())
+
     def test_lint(self):
         for lab in labs.all_labs():
             with self.subTest(lab.id):

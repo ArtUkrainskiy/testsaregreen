@@ -1,17 +1,10 @@
-# Theme 1 — "#TAG" social network
+# System design in code · #TAG
 
-> Level: from simple to medium. You start from scratch: a contract and raw reference data.
+Build one photo-sharing backend across a series of connected labs. Choose any language and PostgreSQL, MySQL or MongoDB.
+The contract comes first. You own the data model, transaction boundaries, caching and delivery guarantees.
 
-## The story
-
-You are the first backend developer at **#TAG** (Tests Are Green), a photo-sharing social network. The frontend
-and mobile teams have already agreed on the API contract and are building against it. Your job:
-**design the DB and write the service** so that it meets the contract, survives growth, and does not
-break the data.
-
-The product grows from lab to lab. In each one the contract gets new features or new volumes, and
-sometimes an incident. Your previous decisions stay with you: a schema that was convenient for the MVP
-may get in the way three labs later. That is the point.
+Start with profiles. Keep the same service as you add features. Run `./poly check --all` to catch
+regressions in earlier labs. If you want to work on an existing service, [pick an incident](../incidents/).
 
 | # | Lab | What happens in the story |
 |---|---|---|
@@ -23,8 +16,6 @@ may get in the way three labs later. That is the point.
 | 06 | [Notifications](06-notifications/) | "X and 5 others liked your photo" |
 | 07 | [24-hour stories](07-stories/) | content that disappears |
 | 08 | [Search, trends, analytics](08-search/) | people search, trends, the search cluster |
-| 09 | Contract v2 on live data | migration without downtime |
-| 10 | Break/fix | grew into a theme of its own, which needs no other lab: [Incidents](../incidents/) |
 
 ## How a lab works
 
@@ -38,3 +29,18 @@ may get in the way three labs later. That is the point.
 
 The tests talk to your service **only over HTTP**. They don't care how your schema is built,
 but they do check that the data cannot be broken through the API.
+
+## Test a design under load
+
+Once the contract passes, labs [02](02-posts/), [03](03-graph/) and [04](04-likes/) each offer a second stage.
+Work through these stages in order. Each lab extends the previous import API. Start with an empty database and follow the snapshot instructions.
+Use `./poly verify` to check answers before and after the load. Compare runs on the same machine and dataset.
+
+| Lab | Experiment |
+|---|---|
+| Posts | Change one index. What happens to the cost of writing a post and reading a popular tag? |
+| Follows | Compare the cost of listing followers for a celebrity and an ordinary author. What changes for a private profile? |
+| Likes | Send concurrent writes to a viral post. Does the list still agree with the counter after the load? |
+
+`./poly report list` shows saved runs. Use `./poly report --compare <run>` to compare the latest result
+with a baseline. Explain which cost moved and which workload would make you choose differently.

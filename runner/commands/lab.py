@@ -17,8 +17,15 @@ def show_labs() -> None:
     for lab in labs.all_labs():
         if lab.theme != theme:
             theme = lab.theme
-            say(styled(theme, BOLD))
-        say(f"  {lab.path.name:<22} {lab.heading}")
+            if lab.is_incident:
+                description = "Repair a running service. Pick any ticket, then run ./poly reproduce"
+            else:
+                description = "Build one service in order. Run ./poly check after each change"
+            say(styled(theme, BOLD) + "  " + description)
+        command = f"./poly start {theme}/{lab.number:02d}"
+        title = lab.description.fields.get("title") or lab.heading
+        extra = "  + load testing" if lab.load_script.is_file() else ""
+        say(f"  {command:<27} {title}{extra}")
 
 
 def solve(name: str, stage: int) -> None:

@@ -65,7 +65,9 @@ def setup(names: Sequence[str]) -> None:
         example = config.ENV_EXAMPLE.read_text()
         config.ENV_FILE.write_text(re.sub(r"^POLY_DB=.*$", f"POLY_DB={engine}", example, flags=re.MULTILINE))
         ok(f"created .env (default DB: {engine})")
-    ok(f"ready. Next: ./poly start social/01 {engine}")
+    ok("ready. Choose a task")
+    note("repair a live migration     ./poly start incidents/04")
+    note(f"build your own service      ./poly start social/01 {engine}")
 
 
 # ── uninstall ──
