@@ -207,7 +207,7 @@ python3 -m tools.site_catalog
 python3 -m http.server --bind 127.0.0.1 --directory site 8000
 ```
 
-Open [the preview](http://127.0.0.1:8000/). GitHub Pages regenerates `site/catalog.js` before publishing.
+Open [the preview](http://127.0.0.1:8000/). Include changes to `site/catalog.js` in the same commit as the lab.
 The runner’s `service` field identifies incidents. Other labs are grouped by track, and `load/stage2.js`
 marks labs with load testing. An incident can optionally have custom copy, artwork or a sample run
 in `site/tickets.js` under its full lab ID.

@@ -1,4 +1,4 @@
-"""Refresh the static catalog for local previews or GitHub Pages with python3 -m tools.site_catalog."""
+"""Refresh site/catalog.js from the lab definitions with python3 -m tools.site_catalog."""
 from __future__ import annotations
 
 import json

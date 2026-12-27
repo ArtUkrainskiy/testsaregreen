@@ -13,6 +13,10 @@ def records():
 
 
 class SiteCatalog(RunnerCase):
+    def test_static_catalog_is_current(self):
+        published = (config.ROOT / "site/catalog.js").read_text(encoding="utf-8")
+        self.assertEqual(published, site_catalog.render(), "Refresh the catalog with python3 -m tools.site_catalog")
+
     def test_all_labs_are_discoverable(self):
         entries = records()
         self.assertEqual([item["id"] for item in entries], [lab.id for lab in labs.all_labs()])
