@@ -11,6 +11,7 @@ from ..console import BOLD, DIM, GREEN, RED, YELLOW, note, ok, say, styled, warn
 from ..errors import PolyError
 from ..labs import Lab, Step
 from . import infra
+from .progress import invocation, scores
 
 
 @dataclass(frozen=True)
@@ -73,8 +74,10 @@ def check_lab(lab: Lab, verbose: bool) -> bool:
         progress = _walk(lab, engine, verbose)
         result["passed"] = progress.passed
     say()
+    if config.PROJECT_ROOT:
+        say(scores(state.facts(config.POLY_DIR), lab.id))
     if progress.problem is not None:
-        _explain(lab.steps[progress.passed], progress, verbose)
+        _explain(lab, progress, verbose)
     if progress.problem is None:
         _congratulate(lab)
     return progress.problem is None
@@ -131,11 +134,13 @@ def readable(output: str) -> str:
     return "\n".join(line for line in output.splitlines() if not noise.match(line)).strip("\n")
 
 
-def _explain(step: Step, progress: Progress, verbose: bool) -> None:
+def _explain(lab: Lab, progress: Progress, verbose: bool) -> None:
+    step = lab.steps[progress.passed]
     say(f"{progress.problem}\n")
     say(f"Step {progress.passed + 1} {styled(step.title, BOLD)}: {step.goal}")
     if not verbose:
-        say(styled("./poly check -v   full requests and responses", DIM))
+        command = "check -v" if state.recall("lab") == lab.id else f"check {lab.id} -v"
+        say(styled(f"{invocation(command)}   full requests and responses", DIM))
 
 
 def _congratulate(lab: Lab) -> None:

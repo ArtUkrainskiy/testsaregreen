@@ -92,7 +92,7 @@ def need(kind: str) -> Service:
 
 
 # ── start and stop ──
-def start(service: Service) -> None:
+def start(service: Service, *, address: Optional[str] = None) -> None:
     """Starts a service and waits until it works. Another one of its kind is stopped first."""
     other = running(service.kind) if service.kind != MOCK else None
     if other and other != service:
@@ -100,7 +100,7 @@ def start(service: Service) -> None:
         stop(other)
     note(f"starting {service.name}")
     start_and_wait(service)
-    ok(f"{service.name} is ready: {service.address}")
+    ok(f"{service.name} is ready: {address or service.address}")
 
 
 def start_and_wait(service: Service) -> None:

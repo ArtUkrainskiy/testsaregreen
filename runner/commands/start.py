@@ -8,6 +8,7 @@ from ..console import BOLD, note, ok, say, styled
 from ..errors import PolyError
 from ..labs import Lab
 from ..services import CACHE, DB, MOCK, QUEUE
+from . import infra, progress
 
 
 @state.exclusive_data()
@@ -23,6 +24,11 @@ def start(words: Sequence[str]) -> None:
         _start_incident(lab)
     else:
         _start_lab(lab, chosen)
+    if config.PROJECT_ROOT:
+        state.remember("lifecycle", "started")
+        if state.recall(f"attempt-{lab.id}"):
+            say()
+            progress.context(lab)
 
 
 def _start_lab(lab: Lab, chosen: dict) -> None:
@@ -71,7 +77,8 @@ def _explain_lab(lab: Lab, started: list[services.Service]) -> None:
 
 
 def _start_incident(lab: Lab) -> None:
-    services.start(services.ALL[lab.description.fields["engine"]])
+    engine = services.ALL[lab.description.fields["engine"]]
+    services.start(engine, address=infra.address(engine))
     if incident.needs_push(lab):
         services.start(services.ALL["push"])
     incident.copy_code(lab)
@@ -108,6 +115,8 @@ def stop(wipe: bool) -> None:
     docker.require()
     incident.remove()
     services.stop_all(wipe)
+    if config.PROJECT_ROOT:
+        state.remember("lifecycle", "stopped")
     if wipe:
         state.forget_import(services.ALL)
     ok("stopped, data deleted" if wipe else "stopped (data kept; --wipe deletes it)")
@@ -118,14 +127,18 @@ def status() -> None:
     if lab:
         say(f"{config.PROJECT_ROOT} · {lab.id}")
         say(f"state  {config.POLY_DIR}")
-        say(f"best   {state.recall('best-' + lab.id) or '—'}   last attempt: {state.recall('attempt-' + lab.id) or '—'}")
-    docker.require()
+    try:
+        docker.require()
+    except PolyError:
+        if lab:
+            progress.context(lab, stopped=True)
+        raise
     up = docker.running_services()
     if not any(name in up for name in services.ALL):
         say("nothing is running")
     for service in services.ALL.values():
         if service.name in up:
-            say(f"{service.kind:<6} {service.name:<10} {services.health(up[service.name]):<9} {service.address}")
+            say(f"{service.kind:<6} {service.name:<10} {services.health(up[service.name]):<9} {infra.address(service)}")
     if monitoring.PROMETHEUS in up:
         say(f"monitor  {monitoring.grafana()}  (./poly monitor status)")
     if lab and lab.is_incident:
@@ -134,3 +147,6 @@ def status() -> None:
             say(f"app {copy}  {incident.url(copy)}  {'running' if incident.is_running(copy) else 'stopped'}")
     else:
         say(f"app    {config.settings.app_url} (your service)")
+    if lab:
+        say()
+        progress.context(lab, stopped=not any(s.name in up for s in services.of_kind(DB)))

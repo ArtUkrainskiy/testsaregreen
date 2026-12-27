@@ -20,7 +20,8 @@ runs the tests and keeps state in `~/.poly/projects/<id>/` (the state directory 
 
 | In `.poly/` | What | Written by |
 |---|---|---|
-| `state` | the current lab, the last check, the hints shown | `state.py` |
+| `state` | current lab, last and best scores, working file metadata digest, hints shown | `state.py` |
+| `checks/<lab>/<timestamp>.json` | one attempt, its start time, result and first failed step if available | `poly check` and `poly watch` |
 | `data/<theme>/<scale>-<seed>/` | a generated dataset; `manifest.json` is written last | `poly data` |
 | `import/<dataset>-<engine>.json` | what is imported: T0, the fingerprint, progress, the volume it is in, `touched` by a load or tests | `poly import` |
 | `snapshots/<name>/` | archives of volumes, the state of the import; `meta` is written last | `poly snapshot` |

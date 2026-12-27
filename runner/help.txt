@@ -1,6 +1,8 @@
 poly — short for polygon, the practice ground: the runner of testsaregreen
 
 Projects:
+  poly                                choose a project and an action in a terminal
+  poly progress [lab]                 steps, recent attempts and next action, even offline
   poly projects                       list independent working copies, progress and services
   poly start                          resume here, or choose a project or lab from the menu
   poly start <lab> --dir <path>       create a project, or resume that working copy
@@ -33,7 +35,7 @@ Database (one engine at a time):
   poly db status                      what is running and how to connect
   poly db url                         connection string for your app
   poly db shell                       psql / mysql / mongosh in the running engine
-  poly db reset                       drop and recreate the `polygon` database
+  poly db reset                       empty the Social database. For incidents use poly app reset
   poly db logs [-f]                   server log (slow queries, plans, deadlocks)
 
 Cache and queue (labs that need them; `poly start` brings up what the lab needs):

@@ -54,6 +54,12 @@ Write your service in any language using PostgreSQL, MySQL or MongoDB. Return HT
 
 Pick one [incident](tracks/incidents/#interview-practice) and keep the walkthrough closed. Sketch the request path, predict where it will fail and test your prediction. Bring a before-and-after measurement to the discussion. Explain one alternative you rejected, how you would roll out the change and which signal would make you roll it back.
 
+## Pick up where you left off
+
+Run `./poly` in a terminal to choose a project and an action. Inside a working copy it opens that project's menu.
+`./poly progress` shows the last check, the best result and the first step that failed, even with Docker stopped.
+Use `./poly start` in that folder to resume its services.
+
 ## Find your way around
 
 - [Local guide](docs/local-guide.md) covers commands, editor setup, ports, data and cleanup. `./poly help` lists every command.

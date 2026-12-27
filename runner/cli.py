@@ -8,13 +8,12 @@ import logging
 import platform
 import shlex
 import signal
-import sys
 import time
 from pathlib import Path
 from typing import Callable, Container, NoReturn, Optional, Sequence
 
 from . import config, log, services
-from .commands import app, check, environment, history, infra, lab, load, projects, snapshot, start, watch
+from .commands import app, check, environment, history, infra, lab, load, progress, projects, snapshot, start, watch
 from .console import error, say
 from .errors import PolyError, Terminated, UsageError
 from .services import CACHE, DB, MOCK, QUEUE
@@ -49,7 +48,14 @@ def _run(arguments: Sequence[str], *, prepare: bool = False) -> int:
         parsed = parse(arguments)
         if prepare and not parsed.show_help:
             try:
+                choice = projects.menu(parsed)
+                if choice:
+                    arguments = (["--debug"] if parsed.debug else []) + choice
+                    parsed = parse(arguments)
                 projects.prepare(parsed)
+            except EOFError:
+                say()
+                return 0
             except OSError as e:
                 raise PolyError(str(e)) from e
             log.start(config.settings.debug or parsed.debug)
@@ -112,10 +118,6 @@ def _build_parser() -> tuple[Parser, Container[str]]:
 
 
 def _help(args: argparse.Namespace) -> None:
-    if args.command is None and not args.show_help and sys.stdin.isatty():
-        projects.list_all()
-        say("Run poly start to continue or pick a new lab. See poly help for all commands.")
-        return
     say(HELP.read_text().rstrip())
 
 
@@ -139,6 +141,8 @@ def _group(commands, name: str):
 
 def _getting_started(commands) -> None:
     _command(commands, "projects", lambda _: projects.list_all())
+    p = _command(commands, "progress", lambda a: progress.show(a.lab))
+    p.add_argument("lab", nargs="?")
     for name in ("start", "init"):
         p = _command(commands, name, lambda a: projects.init() if a.command == "init" else start.start(a.words))
         p.add_argument("words", nargs="*", metavar="<lab> [service]")

@@ -145,11 +145,24 @@ class Watch(RunnerCase):
         for file in (code, skipped):
             file.touch()
             os.utime(file, (100, 100))
-        self.assertFalse(watch.changed_since(self.solutions, 200))
+        initial = state.worktree_stamp(self.solutions)
         os.utime(skipped, (300, 300))
-        self.assertFalse(watch.changed_since(self.solutions, 200))
+        self.assertEqual(state.worktree_stamp(self.solutions), initial)
         os.utime(code, (300, 300))
-        self.assertTrue(watch.changed_since(self.solutions, 200))
+        self.assertNotEqual(state.worktree_stamp(self.solutions), initial)
+
+    def test_an_incident_can_recover_from_a_broken_build_while_offline(self):
+        self.solutions.mkdir()
+        code = self.solutions / "app.py"
+        code.touch()
+        self.replace(net, "port_busy", lambda port: False)
+        with patch.object(watch, "_key", side_effect=["", "", "q"]), patch.object(watch, "_check") as run:
+            def check_once(lab):
+                if code.exists():
+                    code.unlink()
+            run.side_effect = check_once
+            watch.watch(GATEWAY_INCIDENT.id)
+            self.assertEqual(run.call_count, 2)
 
 
 class IncidentWorkspace(RunnerCase):

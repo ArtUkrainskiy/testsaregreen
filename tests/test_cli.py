@@ -11,6 +11,8 @@ from runner.errors import PolyError, Terminated
 COMMANDS = {          # words: the function and its arguments
     "start social/01 mysql": ("start.start", (["social/01", "mysql"],)),
     "stop --wipe": ("start.stop", (True,)),
+    "progress": ("progress.show", (None,)),
+    "progress social/02": ("progress.show", ("social/02",)),
     "status": ("start.status", ()),
     "doctor": ("environment.doctor", (False,)),
     "setup mysql": ("environment.setup", (["mysql"], False)),

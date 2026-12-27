@@ -17,7 +17,8 @@ cd testsaregreen
 
 `start` pulls missing images automatically. `setup` without arguments uses `POLY_DB`
 (default `postgres`). `setup all` prepares every engine. A single clone can serve all your projects.
-From the platform root, `./poly start` lets you resume a project or choose a lab. It creates a sibling directory
+Run `./poly` in a terminal to choose a project and an action. Use `n` for a new project, or `q` to leave.
+From the platform root, `./poly start` goes straight to the project picker. A new lab gets a sibling directory
 with an independent Git repository. Change to the printed directory and open it in your IDE.
 The local `./poly` symlink runs this clone's script. No global installation is needed.
 
@@ -95,6 +96,7 @@ and interview questions after your attempt.
 ./poly start social --dir ../social-go --remote git@example.org:me/social-go.git
 ./poly start incidents/02 --dir ../counters
 ./poly projects
+./poly progress --project counters
 ./poly status --project social-go
 ./poly stop --project counters
 cd ../social-go
@@ -113,6 +115,26 @@ To connect an existing application, run `poly init social` in its root using the
 It writes `poly.toml` and a local `.poly/id`. Keep `poly.toml` with your code and exclude `.poly/` from Git.
 New repositories already ignore the local ID and launcher. After cloning a solution, use the alias
 or full path to run `poly start` once. The new working copy gets an independent environment.
+
+### Pick up where you left off
+
+In a working copy, `./poly` opens its action menu. Choose `g` for progress, `s` to start the services,
+`c` to check your code or `p` to pick another project. Choose `x` to stop services and keep the volumes.
+An incident also offers `r` to reproduce it and `h` for the next hint. Each selection applies to one command.
+You can also run the commands directly. Use `./poly help` for the reference.
+
+`./poly progress` reads local files, so you can review your work with Docker stopped. The step list
+describes the latest attempt. The best result stays visible even after an error or an interrupted run.
+The history shows the five most recent attempts in local time. Use `./poly progress social/02` to
+review another lab in the same track without changing the active one.
+
+Poly checks file names, modification times, permissions and sizes to flag edits since a check began.
+It skips common dependency and build directories. This is a reminder to rerun the tests. It cannot
+detect every change in a running service or its data.
+
+`./poly status` also checks Docker and prints the actual connection addresses. For an incident,
+`./poly db url` and `./poly db shell` point to the service's own database. Use `./poly app reset`
+to restore the original incident data.
 
 ### What survives a restart
 
@@ -154,6 +176,7 @@ Press `r` in `./poly watch` to retry after the import finishes.
 ./poly start <lab> [db]       start what the lab needs and show the task
 ./poly stop [--wipe]         stop this project, --wipe deletes its volumes
 ./poly status                what is running and how to connect
+./poly progress [lab]        local check history and next step
 ./poly setup [service|all]   prepare the environment (images of the chosen services or all)
 ./poly doctor                check the environment
 ./poly uninstall             remove project Docker resources with confirmation

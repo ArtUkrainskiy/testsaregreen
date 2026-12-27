@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import logging
 import os
@@ -40,15 +41,44 @@ def facts(folder: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in file.read_text().splitlines() if "=" in line)
 
 
+SKIPPED = {".git", ".poly", "node_modules", "target", "build", "dist", ".idea", "__pycache__", "vendor", ".venv"}
+
+
+def working_files(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
+    """The files monitored by both watch and progress, including uncommitted work."""
+    for parent, folders, files in os.walk(root):
+        folders[:] = sorted(name for name in folders if name not in SKIPPED)
+        for name in sorted(files):
+            if name in SKIPPED:
+                continue
+            path = Path(parent) / name
+            try:
+                yield path, path.lstat()
+            except OSError:  # e.g. renamed while we were walking
+                continue
+
+
+def worktree_stamp(root: Path) -> str:
+    """A fast change indicator, never an assertion that the current service has passed."""
+    digest = hashlib.sha256()
+    for path, info in working_files(root):
+        digest.update(os.fsencode(path.relative_to(root)))
+        digest.update(f"\0{info.st_mtime_ns} {info.st_size} {info.st_mode}\0".encode())
+    return digest.hexdigest()
+
+
 @contextmanager
 def attempt(lab: labs.Lab) -> Iterator[dict[str, int]]:
     """Check holds the workspace lock. A failed build must not inherit a previous pass."""
     started = datetime.now(timezone.utc)
     path = config.POLY_DIR / "checks" / lab.id / (started.strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     key = f"attempt-{lab.id}"
-    record = {"lab": lab.id, "started": started.isoformat(), "total": len(lab.steps)}
+    record: dict[str, Any] = {"lab": lab.id, "started": started.isoformat(), "total": len(lab.steps)}
+    changes = {key: "incomplete", f"started-{lab.id}": started.isoformat()}
+    if config.PROJECT_ROOT:
+        changes[f"files-{lab.id}"] = worktree_stamp(config.PROJECT_ROOT)
     write_json(path, {**record, "status": "incomplete"})
-    remember(key, "incomplete")
+    _update(changes)
     result: dict[str, int] = {}
     try:
         yield result
@@ -59,6 +89,8 @@ def attempt(lab: labs.Lab) -> Iterator[dict[str, int]]:
         raise
     passed = result["passed"]
     score = f"{passed}/{len(lab.steps)}"
+    if passed < len(lab.steps):
+        record["step"] = lab.steps[passed].id
     write_json(path, {**record, "passed": passed, "status": "passed" if passed == len(lab.steps) else "failed"})
     values = {key: score, "last-check": f"{lab.id} {passed}"}
     best = f"best-{lab.id}"

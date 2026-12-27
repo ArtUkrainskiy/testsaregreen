@@ -14,7 +14,7 @@ from ..services import CACHE, DB, MOCK, Service
 def up(kind: str, name: Optional[str]) -> None:
     docker.require()
     service = services.ALL[name] if name else services.default(kind)
-    services.start(service)
+    services.start(service, address=address(service))
     if kind == DB:
         if config.PROJECT_ROOT:
             state.remember("engine", service.name)
@@ -22,9 +22,17 @@ def up(kind: str, name: Optional[str]) -> None:
     say(f"   Console:  ./poly {kind} shell")
 
 
+def address(service: Service) -> str:
+    if config.PROJECT_ROOT and service.name == "postgres":
+        lab = state.current_lab()
+        if lab.is_incident:
+            return service.address.rsplit("/", 1)[0] + "/" + incident.database(lab)
+    return service.address
+
+
 def url(kind: str) -> None:
     docker.require()
-    say(services.need(kind).address)
+    say(address(services.need(kind)))
 
 
 # ── db ──
@@ -35,12 +43,16 @@ def db_status() -> None:
         say("no engine is running")
         return
     say(f"engine: {service.name} ({services.health(docker.container_of(service.name))})")
-    say(f"url:    {service.address}")
+    say(f"url:    {address(service)}")
     say(f"app:    {config.settings.app_url}")
 
 
 def db_shell() -> int:
     docker.require()
+    if config.PROJECT_ROOT:
+        lab = state.current_lab()
+        if lab.is_incident:
+            return shell.attached(engines.postgres().shell_command(incident.database(lab)))
     return shell.attached(engines.running().shell_command())
 
 
@@ -60,6 +72,8 @@ def db_down(wipe: bool) -> None:
     if config.PROJECT_ROOT and state.current_lab().is_incident:
         incident.remove()
     services.remove(engine)
+    if config.PROJECT_ROOT:
+        state.remember("lifecycle", "stopped")
     if wipe:
         shell.run(["docker", "volume", "rm", str(engine.volume)], what=f"cannot delete the data of {engine.name}")
         services.forget_volume(str(engine.volume))
@@ -69,6 +83,8 @@ def db_down(wipe: bool) -> None:
 
 @state.exclusive_data()
 def db_reset() -> None:
+    if config.PROJECT_ROOT and state.current_lab().is_incident:
+        raise PolyError("use ./poly app reset to restore this incident's original data")
     docker.require()
     engine = engines.running()
     note(f"dropping and recreating database polygon in {engine.name}")

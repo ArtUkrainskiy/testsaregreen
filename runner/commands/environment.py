@@ -122,6 +122,8 @@ def uninstall(keep_images: bool, yes: bool) -> None:
     done.append(_remove("images", ["docker", "rmi"], images))
     if not all(done):
         raise PolyError("not everything was removed (see above)")
+    if config.PROJECT_ROOT:
+        state.remember("lifecycle", "stopped")
     ok("done. To start again: ./poly start")
 
 

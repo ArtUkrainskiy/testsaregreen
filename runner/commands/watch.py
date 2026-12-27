@@ -6,7 +6,6 @@ import select
 import sys
 import time
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Iterator, Optional
 
 from .. import config, net, state
@@ -15,14 +14,13 @@ from ..errors import PolyError
 from ..labs import Lab
 from . import check
 
-SKIPPED = {".git", ".poly", "node_modules", "target", "build", "dist", ".idea", "__pycache__", "vendor", ".venv"}
 CLEAR = "\033[2J\033[H"
 
 
 def watch(name: Optional[str]) -> None:
     lab = state.current_lab(name)
     initial = state.recall("lab")
-    was_up, checked_at = False, None
+    was_up, last_stamp = False, None
     with _single_keys():
         while True:
             if state.recall("lab") != initial:
@@ -31,10 +29,11 @@ def watch(name: Optional[str]) -> None:
             up = net.port_busy(config.settings.app_port)
             restarted = up and not was_up
             stopped = was_up and not up
-            if checked_at is None or restarted or stopped or (up and changed_since(config.settings.solutions, checked_at)):
+            stamp = state.worktree_stamp(config.settings.solutions) if up or lab.is_incident else ""
+            if restarted or stopped or stamp != last_stamp:
                 if up:
                     time.sleep(1)                # a service that has just started, an editor that is still saving
-                checked_at = time.time()
+                last_stamp = stamp
                 _check(lab)
             was_up = up
             key = _key(timeout=1)
@@ -42,19 +41,7 @@ def watch(name: Optional[str]) -> None:
                 say()
                 return
             if key == "r":
-                checked_at = None
-
-
-def changed_since(folder: Path, moment: float) -> bool:
-    for parent, folders, files in os.walk(folder):
-        folders[:] = [name for name in folders if name not in SKIPPED]
-        for name in files:
-            try:
-                if os.stat(os.path.join(parent, name)).st_mtime > moment:
-                    return True
-            except OSError:          # it was deleted meanwhile
-                continue
-    return False
+                last_stamp = None
 
 
 def _check(lab: Lab) -> None:
@@ -64,7 +51,7 @@ def _check(lab: Lab) -> None:
         check.check(lab.id)
     except PolyError as e:           # Docker is down, the service does not build: the next change may repair it
         error(str(e))
-    folder = config.short(config.settings.solutions)
+    folder = str(config.settings.solutions)
     keys = "[r] re-run  [q] quit"
     say(styled(f"\n{time.strftime('%H:%M:%S')} · watching {folder}/ and {config.settings.app_url} · {keys}", DIM))
 

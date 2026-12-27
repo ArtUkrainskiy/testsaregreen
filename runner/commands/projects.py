@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Optional
 
 from .. import config, incident, labs, services, shell, state, workspace
-from ..console import note, ok, say
+from ..console import BOLD, DIM, note, ok, say, styled
 from ..errors import PolyError
 from ..labs import Lab
 from ..workspace import MANIFEST, Project, family
+from . import progress
 
 
 def _task(words: list[str]) -> tuple[Optional[Lab], list[str]]:
@@ -27,39 +28,23 @@ def _task(words: list[str]) -> tuple[Optional[Lab], list[str]]:
 
 
 def _choose() -> Lab:
-    if not sys.stdin.isatty():
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise PolyError("a lab is required outside a project: poly start incidents/02 or poly start social")
     options = labs.all_labs()
     for i, lab in enumerate(options, 1):
         say(f"{i:>3}   {lab.id:<40} {lab.heading}")
-    try:
-        choice = input("Start a lab [number or name] ").strip()
-    except EOFError:
-        choice = ""
+    choice = input("Start a lab [number or name, q to quit] ").strip()
+    if choice.lower() == "q":
+        raise EOFError
     if choice.isdigit() and 1 <= int(choice) <= len(options):
         return options[int(choice) - 1]
     if not choice:
         raise PolyError("no lab selected")
-    return labs.find(choice)
+    return labs.find("social/01" if choice == "social" else choice)
 
 
-def _resume() -> Optional[Path]:
-    entries = [p for p in workspace.registered() if p.present]
-    if not entries:
-        return None
-    say("Continue a project")
-    for i, project in enumerate(entries, 1):
-        task = state.facts(project.directory).get("lab", project.task)
-        say(f"{i:>3}   {project.root.name:<24} {task:<36} {project.root}")
-    try:
-        choice = input("Project number, or Enter for a new task: ").strip()
-    except EOFError as exc:
-        raise PolyError("no project selected") from exc
-    if not choice:
-        return None
-    if not choice.isdigit() or not 1 <= int(choice) <= len(entries):
-        raise PolyError("choose a project by its number")
-    return entries[int(choice) - 1].root
+def _default_folder(base: Path, lab: Lab) -> Path:
+    return base / (lab.path.name.split("-", 1)[1] if lab.is_incident else lab.theme)
 
 
 def create(root: Path, lab: Lab, engine: str, remote: Optional[str], existing: bool) -> None:
@@ -138,12 +123,10 @@ def prepare(args: argparse.Namespace) -> None:
             root = Path(args.directory).expanduser().resolve()
         elif command == "init":
             root = here
-        if root is None and not args.words and sys.stdin.isatty():
-            root = _resume()
         if root is None:
             lab = lab or _choose()
             base = config.ROOT.parent if config.ROOT in (here, *here.parents) else here
-            root = base / (lab.path.name.split("-", 1)[1] if lab.is_incident else lab.theme)
+            root = _default_folder(base, lab)
         if not (root / MANIFEST).exists():
             lab = lab or _choose()
             engine = next((s for s in selected if services.ALL[s].kind == services.DB), lab.description.fields.get("engine", config.settings.db))
@@ -166,6 +149,7 @@ def prepare(args: argparse.Namespace) -> None:
     if starting:
         if not state.recall("lab"):
             state.remember("lab", initial.id)
+            state.remember("lifecycle", "created")
         ignored = root / ".gitignore"
         if ignored.is_file() and "/poly" in ignored.read_text(errors="replace").splitlines():
             _launcher(root)
@@ -173,7 +157,7 @@ def prepare(args: argparse.Namespace) -> None:
             note(f"working copy: cd {shlex.quote(str(root))}")
         if not (root / "poly").exists():
             note(f"use {config.ROOT / 'poly'} or its alias from this folder")
-        current = lab or state.current_lab(state.recall("lab") or initial.id)
+        current = state.current_lab() if not lab or "social" in args.words else lab
         if family(current) != project.task:
             raise PolyError(f"invalid stage in {project.directory}")
         if not any(services.ALL[s].kind == services.DB for s in selected):
@@ -189,26 +173,112 @@ def init() -> None:
     ok("project ready. Run poly start to start its services")
 
 
-def _row(project: Project, running: Optional[set[str]]) -> str:
-    facts = state.facts(project.directory)
-    task = facts.get("lab", project.task)
-    best = facts.get(f"best-{task}", "—")
-    status = "unknown" if running is None else ("running" if project.namespace in running else "stopped")
-    if not project.present:
-        status = "missing"
-    return f"{project.root.name:<24} {task:<40} {best:<7} {status:<9} {project.directory.name}  {project.root}"
+def _entries() -> list[Project]:
+    def order(project: Project) -> tuple[float, str]:
+        file = project.directory / "state"
+        return (-(file.stat().st_mtime if file.exists() else 0), str(project.root))
+    return sorted(workspace.registered(), key=order)
+
+
+def _list(entries: list[Project], *, numbered: bool = False) -> None:
+    if not entries:
+        say("No projects yet. Run poly start or poly labs.")
+        return
+    result = shell.run(["docker", "ps", "--format", '{{.Label "com.docker.compose.project"}}'], check=False)
+    running = set(result.out.splitlines())
+    here = workspace.discover(Path.cwd())
+    for i, project in enumerate(entries, 1):
+        facts = state.facts(project.directory)
+        task = facts.get("lab", project.task)
+        status = "unknown" if not result.ok else ("running" if project.namespace in running else "stopped")
+        if not project.present:
+            status = "missing"
+        marker = "›" if project.root == here else " "
+        label = f"{marker}{i:>2}  " if numbered else f"{marker} "
+        say(f"{label}{styled(project.root.name, BOLD)} · {task} · {status}")
+        say(" " * len(label) + f"{progress.scores(facts, task)} · {project.app_url}")
+        say(" " * len(label) + styled(f"{project.directory.name}  {project.root}", DIM))
 
 
 def list_all() -> None:
-    entries = workspace.registered()
-    if not entries:
-        say("No projects yet. Run poly start or poly labs.")
-    else:
-        result = shell.run(["docker", "ps", "--format", '{{.Label "com.docker.compose.project"}}'], check=False)
-        running = set(result.out.splitlines()) if result.ok else None
-        say(f"{'PROJECT':<24} {'LAB':<40} {'BEST':<7} {'SERVICES':<9} {'ID':<12}  PATH")
-        for project in sorted(entries, key=lambda p: str(p.root)):
-            say(_row(project, running))
-        say("Resume in the project folder with poly start, or use poly start --project <name or path>.")
+    entries = _entries()
+    _list(entries)
+    if entries:
+        say("\nResume with poly start --project <name, ID or path>.")
     if (config.ROOT / ".poly" / "state").exists():
         say("Old shared workspace kept separately: ./poly --legacy status")
+
+
+def _new_project(base: Path) -> list[str]:
+    lab = _choose()
+    default = _default_folder(base, lab)
+    folder = default
+    number = 2
+    while folder.exists():
+        folder = default.with_name(f"{default.name}-{number}")
+        number += 1
+    answer = input(f"New project folder [{folder}] ").strip()
+    if answer.lower() == "q":
+        raise EOFError
+    if answer:
+        folder = Path(answer).expanduser().resolve()
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise PolyError("this folder is in use. Choose an empty folder or resume the existing project")
+    return ["start", lab.id, "--dir", str(folder)]
+
+
+def menu(args: argparse.Namespace) -> Optional[list[str]]:
+    """Translate one explicit menu selection into a normal command. No global selection is saved."""
+    if args.legacy or args.command not in (None, "start") or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    if args.command == "start" and (args.words or args.project or args.directory or args.remote):
+        return None
+    here = Path.cwd()
+    root = workspace.resolve(args.project) if args.project else workspace.discover(here)
+    if args.command == "start" and root:
+        return None
+    base = root.parent if root else (config.ROOT.parent if config.ROOT in (here, *here.parents) else here)
+    entries = [p for p in _entries() if p.present]
+    if args.command == "start" and not entries:
+        return _new_project(base)
+    while True:
+        if root is None:
+            say(styled("Projects", BOLD))
+            _list(entries, numbered=True)
+            choice = input("\nProject number · [n] new · [q] quit   ").strip().lower()
+            if choice == "n":
+                return _new_project(base)
+            if choice in ("q", ""):
+                raise EOFError
+            if not choice.isdecimal() or not 1 <= int(choice) <= len(entries):
+                say("Choose a number from the list.")
+                continue
+            root = entries[int(choice) - 1].root
+            if args.command == "start":
+                return ["start", "--project", str(root)]
+
+        say(styled(f"\n{root}", BOLD))
+        current = next((p for p in entries if p.root == root), None)
+        actions = {"s": "start", "t": "status", "g": "progress", "c": "check", "w": "watch", "x": "stop"}
+        if current:
+            facts = state.facts(current.directory)
+            task = facts.get("lab", current.task)
+            say(f"{task} · {progress.scores(facts, task)}")
+            say("[s] start   [t] status   [g] progress   [c] check   [w] watch   [x] stop")
+            if labs.find(task).is_incident:
+                actions.update({"r": "reproduce", "h": "hint"})
+                say("[r] reproduce   [h] hint")
+        else:
+            actions = {"s": "start"}
+            say("[s] start this working copy")
+        choice = input("[p] projects   [n] new   [q] quit   ").strip().lower()
+        if choice in ("q", ""):
+            raise EOFError
+        if choice == "n":
+            return _new_project(base)
+        if choice == "p":
+            root = None
+        elif choice in actions or choice in actions.values():
+            return [actions.get(choice, choice), "--project", str(root)]
+        else:
+            say("Choose a letter from the menu.")
