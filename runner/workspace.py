@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import config, docker, labs, services, state
+from .console import warn
 from .errors import PolyError
 
 MANIFEST = "poly.toml"
@@ -108,6 +109,7 @@ class Project:
     ports: dict[str, int]
     app_url: str
     location: tuple[int, int]
+    previous_root: Optional[Path] = None  # transient, for updating a managed relative launcher
 
     @property
     def namespace(self) -> str:
@@ -135,27 +137,41 @@ class Project:
         })
 
 
-def registered() -> list[Project]:
+def _record(file: Path) -> Project:
+    try:
+        data = json.loads(file.read_text())
+        ports = data["ports"]
+        location = tuple(data.get("location", (0, 0)))
+        if (not re.fullmatch("[0-9a-f]{12}", file.parent.name) or not Path(data["root"]).is_absolute()
+                or any(not isinstance(data[key], str) or not data[key] for key in ("task", "app_url"))
+                or len(location) != 2 or any(type(n) is not int for n in location)
+                or not isinstance(ports, dict) or not {"POLY_APP_PORT", "POLY_APP2_PORT"}.issubset(ports)
+                or any(type(port) is not int or not 0 < port < 65536 for port in ports.values())):
+            raise ValueError()
+        return Project(file.parent, Path(data["root"]), data["task"], ports, data["app_url"], location)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise PolyError(f"cannot read project record {file}. Restore it before allocating new ports.") from exc
+
+
+def registered(*, strict: bool = True) -> list[Project]:
     result = []
     for file in sorted((home() / "projects").glob("*/project.json")):
         try:
-            data = json.loads(file.read_text())
-            ports = data["ports"]
-            if (not re.fullmatch("[0-9a-f]{12}", file.parent.name) or not Path(data["root"]).is_absolute()
-                    or not {"POLY_APP_PORT", "POLY_APP2_PORT"}.issubset(ports)
-                    or any(type(port) is not int or not 0 < port < 65536 for port in ports.values())):
-                raise ValueError()
-            result.append(Project(file.parent, Path(data["root"]), data["task"], ports, data["app_url"], tuple(data.get("location", (0, 0)))))
-        except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise PolyError(f"cannot read project record {file}: restore it before starting a project") from exc
+            result.append(_record(file))
+        except PolyError as exc:
+            if strict:
+                raise
+            warn(str(exc))
     return result
 
 
-def resolve(name: str) -> Path:
+def resolve(name: str, *, strict: bool = True) -> Path:
     path = Path(name).expanduser()
-    matches = [p for p in registered() if name in (p.root.name, p.directory.name)]
+    if "/" in name and (path / MANIFEST).is_file():
+        return path.resolve()
+    matches = [p for p in registered(strict=strict) if name in (p.root.name, p.directory.name)]
     if (path / MANIFEST).is_file():
-        if "/" in name or not matches or (len(matches) == 1 and matches[0].root == path.resolve()):
+        if not matches or (len(matches) == 1 and matches[0].root == path.resolve()):
             return path.resolve()
         raise PolyError(f"ambiguous project {name!r}: use --project ./{name} or an absolute path")
     if len(matches) != 1:
@@ -174,26 +190,33 @@ def bind(root: Path, lab: labs.Lab, create: bool) -> Project:
         raise PolyError(f"expected a local project marker at {marker}")
     with (base / "projects.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        records = registered()
-        used = {port for p in records for port in p.ports.values()}
         identity = marker.read_text().strip() if marker.exists() else ""
-        for p in records:
-            if p.directory.name == identity and p.root == root:
-                if p.task != family(lab):
-                    raise PolyError(f"{root} belongs to {p.task}. Use a separate folder for {lab.id}.")
-                # Later releases can add services without moving any of the existing endpoints.
-                if PORTS.keys() - p.ports.keys():
-                    p = replace(p, ports=_ports(used, p.ports))
-                    p.save()
-                return p
+        if identity:
+            if not re.fullmatch("[0-9a-f]{12}", identity):
+                raise PolyError(f"invalid project ID at {marker}")
+            record = base / "projects" / identity / "project.json"
+            if record.exists():
+                project = _record(record)
+                if project.root == root:
+                    if project.task != family(lab):
+                        raise PolyError(f"{root} belongs to {project.task}. Use a separate folder for {lab.id}.")
+                    if PORTS.keys() - project.ports.keys():
+                        used = {port for p in registered() for port in p.ports.values()}
+                        project = replace(project, ports=_ports(used, project.ports))
+                        project.save()
+                    return project
         if not create:
             raise PolyError(f"unregistered working copy: run poly start in {root} first")
+        # Only allocating new ports requires a complete, readable registry.
+        records = registered()
+        used = {port for p in records for port in p.ports.values()}
         info = root.stat()
         location = (info.st_dev, info.st_ino)
+        original = None
         if identity:
             original = next((p for p in records if p.directory.name == identity), None)
             if original and not original.root.exists() and original.location == location and original.task == family(lab):
-                moved = replace(original, root=root, ports=_ports(used, original.ports))
+                moved = replace(original, root=root, previous_root=original.root, ports=_ports(used, original.ports))
                 moved.save()
                 return moved
             if not original or not original.present:
@@ -204,7 +227,7 @@ def bind(root: Path, lab: labs.Lab, create: bool) -> Project:
         directory = base / "projects" / uuid.uuid4().hex[:12]
         directory.mkdir(parents=True)
         url = os.environ.get("POLY_APP_URL") or f"http://localhost:{ports['POLY_APP_PORT']}"
-        project = Project(directory, root, family(lab), ports, url, location)
+        project = Project(directory, root, family(lab), ports, url, location, original.root if original else None)
         project.save()
         marker.parent.mkdir(exist_ok=True)
         state.write_whole(marker, directory.name + "\n")

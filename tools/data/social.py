@@ -10,7 +10,7 @@ Writes <out>/{users,posts,follows,blocks,likes,comments}.ndjson.gz and <out>/man
 adding an entity does not change the files of the others. Stdlib only."""
 import argparse, array, bisect, hashlib, io, gzip, json, math, os, random, sys, time, uuid
 
-VERSION = 5                           # 5: the password hash is 60 characters, like a real one; 4: + likes, comments (3: + follows, blocks; the older files keep their bytes)
+VERSION = 6                           # 6: #TAG media URLs. 5: the password hash is 60 characters, like a real one; 4: + likes, comments (3: + follows, blocks; the older files keep their bytes)
 SCALES = {"s": 50_000, "m": 500_000, "l": 2_000_000}      # users; everything else follows from them
 # Authors by how much they post over their life in the service: (tier, share of users, posts from, posts to).
 # Inside a tier the count is log-uniform: more authors near the lower end. ~10 posts per user on average:

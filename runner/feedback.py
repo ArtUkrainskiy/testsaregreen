@@ -94,5 +94,12 @@ def hurl(report: str, files: Sequence[Path]) -> Optional[Issue]:
 def load(output: str, sent: int) -> Issue:
     if not sent:
         return Issue("load_start", "The load generator reported no requests.")
+    activity = re.search(r"^2\.4: (\d+) posts failed verification, .*", output, re.MULTILINE)
+    if activity:
+        return Issue("write_integrity", f"Could not verify acknowledged writes on {activity[1]} post(s) after rollout.",
+                     _short(activity[0], 260), action="app logs 2")
+    journal = re.search(r"^cannot verify writes during the release: .*", output, re.MULTILINE)
+    if journal:
+        return Issue("write_log", "The release produced incomplete or invalid write records.", _short(journal[0], 200))
     summary = re.search(r"^\d+ requests, [\d.% ]+ (?:of them within [\d.]+ ?(?:ms|s), \d+ failed|answered with an error)", output, re.MULTILINE)
     return Issue("load", summary[0] if summary else f"Load check failed after {sent} requests.", action="reproduce")

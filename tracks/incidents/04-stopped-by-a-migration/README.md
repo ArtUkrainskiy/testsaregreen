@@ -22,6 +22,8 @@
 
 ## What to do
 
+When starting from the platform root, change into the working copy printed by `./poly start` before running the next command. Inside an existing project, `./poly start` resumes it.
+
 1. `./poly start incidents/04`: version 2.3 serves people at the address from `./poly app url`. Then `./poly reproduce`: a working day, with your release in the middle of it.
 2. While it runs, look at the database. Best on a dashboard (`./poly monitor up`, then open the PostgreSQL dashboard at the URL it prints) or in `./poly app shell`:
    who waits, for what, and **who is the first one in the queue**? `pg_blocking_pids(pid)` next to `pg_stat_activity` tells you.
@@ -58,8 +60,9 @@ Steps 1 and 2 each start with a fresh copy of the database from before the relea
 | 3 | versions | posts and comments through 2.3 while 2.4 runs: 2.4 knows them |
 
 2.4 may take its time: it has to answer two minutes after the load at the latest. If its process ends with an error it is started again, up to 10 times, as an
-orchestrator does it. Once 2.4 answers, the runner gives it five seconds to show the last activity of the posts published or
-commented on during the load. This includes posts that a client publishes and then comments on through 2.3.
+orchestrator does it. Once 2.4 answers, the runner checks the IDs and timestamps of every acknowledged publication and comment
+and the last activity of each affected post. Some clients publish and then comment twice through 2.3.
+The runner retries mismatches for five seconds and finishes the first round of reads even on a slow machine.
 
 ## Useful commands
 

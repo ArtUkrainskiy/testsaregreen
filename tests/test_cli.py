@@ -28,6 +28,8 @@ COMMANDS = {          # words: the function and its arguments
     "db down --wipe": ("infra.db_down", (True,)),
     "db status": ("infra.db_status", ()),
     "db url": ("infra.url", ("db",)),
+    "db container": ("infra.db_container", (None,)),
+    "db container postgres": ("infra.db_container", ("postgres",)),
     "db shell": ("infra.db_shell", ()),
     "db reset": ("infra.db_reset", ()),
     "db logs -f": ("infra.db_logs", (True,)),

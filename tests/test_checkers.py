@@ -80,6 +80,31 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.run_check("check_tag_top", d := data(True), lambda p: more(d, p)), [])
         self.assertNotEqual(self.run_check("check_tag_top", d := data(False), lambda p: more(d, p)), [])
 
+    def test_page_contract(self):
+        def errors(n, cursor):
+            api = types.SimpleNamespace(n=0, dead=0, last="", get=lambda *args: (200, {"items": [{}] * n, "next_cursor": cursor}))
+            r = verify.Report(api)
+            with contextlib.redirect_stdout(io.StringIO()): r.group("page", lambda: verify.Verify(data(False), api, r).walk("/posts", pages=1))
+            return r.bad
+        self.assertEqual(errors(100, None), [])
+        self.assertEqual(errors(100, "0"), [])
+        self.assertTrue(errors(101, None))
+        for cursor in (0, 1, False, [], {}, ""): self.assertTrue(errors(1, cursor))
+
+    def test_digest_limit_and_ties_at_the_boundary(self):
+        d = data(False)
+        keys = ["p9", "p8", "p7", "p6", "p5", "p4"]
+        d.by_tag = {"aa": [(OLD, pid) for pid in keys]}
+        d.tag_n["aa"] = len(keys)
+        def check(ids):
+            return self.run_check("check_digest", d, lambda _: {"items": [{"tag": "aa", "post_count": 6, "posts": [post(d, pid) for pid in ids]}]})
+        self.assertEqual(check(keys[:5]), [])
+        for bad in [keys[:4], keys, keys[:4] + ["p4"], ["p8", "p9", "p7", "p6", "p5"]]:
+            self.assertTrue(check(bad), bad)
+        d.touched = True
+        self.assertTrue(check(keys))
+        self.assertEqual(check(keys[:5]), [])
+
     def test_post_right(self): self.both("check_posts", lambda d, _: post(d, "p0"), True)
     def test_post_empty(self): self.both("check_posts", lambda d, _: {}, False)
     def test_post_not_an_object(self): self.both("check_posts", lambda d, _: None, False)
@@ -94,7 +119,11 @@ class Verify(unittest.TestCase):
         d = data(touched); want = [(OLD, p) for p in d.P]; d.visible = visible or d.visible
         old = [{k: v for k, v in post(d, p).items() if k != drop} for p in d.P]
         def check(v): v.posts(path, want, pages=5, fits=fits, until=until)
-        api = types.SimpleNamespace(n=0, dead=0, last="", get=lambda path, viewer=None: (200, {"items": [*new, *old], "next_cursor": cursor}))
+        def page(path, viewer=None):
+            start = int(path.split("cursor=")[-1]) if "cursor=" in path and not cursor else 0
+            rows = [*new, *old]
+            return 200, {"items": rows[start:start + 100], "next_cursor": str(start + 100) if len(rows) > start + 100 else cursor}
+        api = types.SimpleNamespace(n=0, dead=0, last="", get=page)
         r = verify.Report(api)
         with contextlib.redirect_stdout(io.StringIO()): r.group("feed", lambda: check(verify.Verify(d, api, r)))
         return r.bad
@@ -165,6 +194,9 @@ class Verify(unittest.TestCase):
 class Compare(unittest.TestCase):
     meta = {"status": "complete", "engine": "postgres", "snapshot": "base (2026-01-01T00:00:00Z)"}
     def test_same(self): self.assertEqual(report.compat(self.meta, dict(self.meta)), [])
+    def test_reset_queue_is_not_comparable(self):
+        before = dict(self.meta, queue="redpanda", queue_snapshot=self.meta["snapshot"])
+        self.assertTrue(any("queue snapshot" in s for s in report.compat(before, dict(before, queue_snapshot=None))))
     def test_other_snapshot(self): self.assertEqual(len(report.compat(self.meta, {**self.meta, "snapshot": "base (2026-01-02T00:00:00Z)"})), 1)
     def test_not_restored(self): self.assertEqual(len(report.compat({**self.meta, "snapshot": None}, self.meta)), 1)
 

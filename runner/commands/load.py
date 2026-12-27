@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator, Optional, Sequence
 
+from tools.data.importer import fingerprint
+
 from .. import config, docker, engines, k6, labs, monitoring, net, runs, services, shell, state
 from ..console import note, say, warn
 from ..errors import PolyError
@@ -77,12 +79,22 @@ def _what_is_imported(lab: Lab, scale: Optional[str], seed: Optional[str]) -> Im
     if not dataset.is_ready:
         raise PolyError(f"no dataset {dataset.id}: ./poly import {lab.id} --scale {dataset.scale} --seed {dataset.seed}")
     about = this.read()
+    if found and found != this:
+        raise PolyError(f"{engine.name} contains {found.dataset.id}, but the requested load uses {dataset.id}. Check the scale and seed.")
     if not about:
         warn(f"nothing says {dataset.id} is imported into {engine.name} — the load reads keys that may not exist")
     elif not about.get("finished"):
         raise PolyError(f"the import into {engine.name} is not finished: ./poly import {lab.id} --scale {dataset.scale} "
                         f"--seed {dataset.seed} (it resumes where it stopped)")
-    elif about.get("lab") != lab.number:
+    else:
+        try:
+            manifest = json.loads((dataset.folder / "manifest.json").read_text())
+            current = fingerprint(dataset.folder, manifest, int(about["lab"]))
+        except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise PolyError(f"cannot verify the dataset for {dataset.id}. Check manifest.json and the import state.") from exc
+        if current != about.get("fingerprint"):
+            raise PolyError(f"{dataset.id} differs from the imported dataset. Restore the matching files or reimport before loading.")
+    if about and about.get("lab") != lab.number:
         warn(f"the data was imported for lab {about.get('lab')}, not {lab.number}: fields and entities of other labs are missing — "
              "./poly db reset and import")
     return this
@@ -224,11 +236,13 @@ def _describe(lab: Lab, this: Import, engine: engines.Engine, plan: Plan, label:
     """Everything the numbers depend on, except the service itself (that is what `label` is for). tools/report/report.py
     compares these fields to say whether two runs can be compared."""
     about = this.read()
+    queue = services.running(services.QUEUE)
     return {
         "label": label or None, "lab": lab.path.name, "engine": engine.name, "dataset": this.dataset.id,
         "dataset_version": json.loads((this.dataset.folder / "manifest.json").read_text()).get("version"),
         "dataset_fingerprint": about.get("fingerprint"), "t0": about.get("t0"), "imported_for_lab": about.get("lab"),
         "snapshot": state.restored_snapshot(services.ALL[engine.name]),
+        "queue": queue.name if queue else None, "queue_snapshot": state.restored_snapshot(queue) if queue else None,
         "rates": plan.rates, "step": plan.step, "step_seconds": seconds(plan.step), "warmup": plan.warmup, "load_seed": plan.seed,
         "polygon_commit": _commit(), "load_scripts": _fingerprint(config.TOOLS / "load" / "lib.js", lab.load_script),
         "db_config": engine.describe(), "monitoring": "on" if monitoring.is_up() else "off",

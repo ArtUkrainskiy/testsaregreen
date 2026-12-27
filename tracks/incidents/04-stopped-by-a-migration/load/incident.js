@@ -9,6 +9,7 @@ const SECONDS = 60, SLICE = 5, PEOPLE = 60;
 const ACTIONS = ["read", "like", "comment", "publish"];
 const took = new Trend("took"), bad = new Counter("bad"), toNew = new Counter("to_new");
 
+const acknowledged = new Counter("acknowledged");
 const LIMIT = 1000;
 const thresholds = { took: [`p(99)<${LIMIT}`], bad: ["count==0"], dropped_iterations: ["count==0"] };
 if (!CHECK) for (const name in thresholds) thresholds[name] = [name === "took" ? "max>=0" : "count>=0"];
@@ -32,13 +33,13 @@ export function setup() {
   return { t0: Date.now(), posts };
 }
 
-// VU-local: after a probe post through 2.3, this client comments on it through 2.3 on its next turn.
+// VU-local: after a probe post through 2.3, this client adds two comments through 2.3 on successive turns.
 let pending = null;
 export default function (d) {
   const slice = String(Math.min(SECONDS - SLICE, Math.floor((Date.now() - d.t0) / 1000 / SLICE) * SLICE));
   const probe = [144, 264, 384, 504].includes(exec.scenario.iterationInTest);
   const isNew = !pending && !probe && http.get(`${NEW}/health`, { timeout: "1s" }).status === 200 && Math.random() < 0.5, base = isNew ? NEW : OLD;
-  const who = { headers: { "X-Viewer": `user_${rnd(20000)}` }, timeout: "10s" }, id = pending || d.posts[rnd(d.posts.length) - 1];
+  const who = { headers: { "X-Viewer": `user_${rnd(20000)}` }, timeout: "10s" }, id = pending ? pending.id : d.posts[rnd(d.posts.length) - 1];
   const post = `${base}/posts/${id}`;
   const r = Math.random(), action = pending ? "comment" : probe ? "publish" : r < 0.6 ? "read" : r < 0.8 ? "like" : r < 0.95 ? "comment" : "publish";
   let res;
@@ -50,9 +51,12 @@ export default function (d) {
   else res = http.get(`${base}/users/user_${rnd(20000)}/posts`, who);
   // The runner can wait for 2.4 longer than this load lasts. Give it the successful writes to check.
   if (res.status === 201 && (action === "publish" || action === "comment")) {
-    const target = action === "publish" ? res.json("id") : id;
-    console.log(`activity ${pending ? "pair" : action} ${target} ${res.json("created_at")}`);
-    pending = probe && action === "publish" ? target : null;
+    acknowledged.add(1);
+    const entity = res.json("id"), target = action === "publish" ? entity : id;
+    console.log(`activity ${pending ? "pair" : action} ${target} ${entity} ${res.json("created_at")} ${isNew ? "2.4" : "2.3"}`);
+    if (pending) {
+      if (--pending.left === 0) pending = null;
+    } else if (probe && action === "publish") pending = { id: target, left: 2 };
   } else if (pending) pending = null;
   const tags = { slice, kind: action === "read" ? "read" : "write", action };
   took.add(res.timings.duration, tags);
@@ -80,6 +84,7 @@ export function handleSummary(data) {
   out += failed.length ? ` (${failed.map(([a, n]) => `${a}: ${n}`).join(", ")})\n` : "\n";
   const never = v("dropped_iterations").count || 0;
   if (never) out += `${never} more requests were never sent: all ${PEOPLE} people were already waiting for an answer\n`;
+  out += `activity count ${v("acknowledged").count || 0}\n`;
   if (CHECK) {
     const measures = [["Release p99", v("took")["p(99)"], "ms", "<", LIMIT],
       ["Failed requests", v("bad").count || 0, "", "==", 0], ["Dropped iterations", never, "", "==", 0]];

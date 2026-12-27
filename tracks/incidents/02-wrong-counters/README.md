@@ -22,6 +22,8 @@
 
 ## What to do
 
+When starting from the platform root, change into the working copy printed by `./poly start` before running the next command. Inside an existing project, `./poly start` resumes it.
+
 1. `./poly start incidents/02`, then `./poly reproduce`: people act on three new posts, then the numbers are compared with the lists.
 2. Why can the developer not reproduce it? Read `like()` in `tag/posts.py` and run it in your head **twice at the same time**, line by line. Write
    down an order of the steps that loses a like. Then one that puts the same person into the list twice.

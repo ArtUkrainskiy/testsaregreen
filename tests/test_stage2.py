@@ -120,7 +120,7 @@ class Snapshots(RunnerCase):
             do(*arguments)
         return call
 
-    def fail(self, name, error=PolyError("no room")):
+    def fail_volume(self, name, error=PolyError("no room")):
         def call(*_):
             self.steps.append((name, sorted(self.shell.up)))
             raise error
@@ -139,7 +139,7 @@ class Snapshots(RunnerCase):
 
     def test_a_save_that_fails_leaves_nothing(self):
         for error in (PolyError("no room"), KeyboardInterrupt()):
-            self.fail("save", error)
+            self.fail_volume("save", error)
             with self.subTest(error), self.assertRaises(type(error)):
                 snapshot.save("x")
             self.assertFalse(snapshot.Snapshot("x").folder.exists())
@@ -147,7 +147,7 @@ class Snapshots(RunnerCase):
 
     def test_the_broker_comes_back_too(self):
         self.shell.up = {"postgres", "redpanda"}
-        self.fail("save")
+        self.fail_volume("save")
         with self.assertRaisesRegex(PolyError, "no room"):
             snapshot.save("x")
         self.assertEqual(self.shell.up, {"postgres", "redpanda"})
@@ -173,6 +173,28 @@ class Snapshots(RunnerCase):
         self.assertEqual(self.shell.up, {"postgres"})
         self.assertEqual(state.imported(POSTGRES), self.this)      # T0 and the fingerprint came back with the data
         self.assertTrue(state.restored_mark("postgres").read_text().startswith("x (20"))
+
+    def test_restore_selects_the_engine_for_the_next_start(self):
+        snapshot.save("pg")
+        self.shell.up = {"mysql"}
+        state.remember("engine", "mysql")
+        snapshot.restore("pg")
+        self.assertEqual(state.recall("engine"), "postgres")
+        self.assertEqual(self.shell.up, {"postgres"})
+
+    def test_queue_reset_invalidates_the_restored_pair(self):
+        self.shell.up.add("redpanda")
+        snapshot.save("both")
+        snapshot.restore("both")
+        broker = services.ALL["redpanda"]
+        self.assertTrue(state.restored_snapshot(broker))
+        self.assertEqual(state.restored_snapshot(POSTGRES), state.restored_snapshot(broker))
+        state.restored_mark("mysql").write_text("unrelated")
+        infra.broker_reset(services.QUEUE)
+        self.assertEqual(state.restored_snapshot(services.ALL["mysql"]), "unrelated")
+        self.assertIsNone(state.restored_snapshot(POSTGRES))
+        self.assertIsNone(state.restored_snapshot(broker))
+        self.assertEqual(state.imported(POSTGRES), self.this)
 
     def test_an_archive_from_another_snapshot_is_rejected_before_stopping(self):
         snapshot.save("x")
@@ -212,7 +234,7 @@ class Snapshots(RunnerCase):
         for name in ("check", "unpack"):
             for error in (PolyError("no room"), KeyboardInterrupt()):
                 self.steps.clear()
-                self.fail(name, error)
+                self.fail_volume(name, error)
                 with self.subTest(name), self.assertRaises(type(error)):
                     snapshot.restore("x")
                 self.assertNotIn("replace_with_unpacked", [step for step, _ in self.steps])
@@ -222,7 +244,7 @@ class Snapshots(RunnerCase):
 
     def test_a_restore_that_fails_late_says_so(self):
         snapshot.save("x")
-        self.fail("replace_with_unpacked")
+        self.fail_volume("replace_with_unpacked")
         with self.assertRaises(PolyError):
             snapshot.restore("x")
         self.assertIn("Run it again: ./poly snapshot restore x", self.printed())
@@ -247,8 +269,8 @@ class Snapshots(RunnerCase):
 
     def test_a_failed_cleanup_does_not_leave_the_db_stopped(self):
         snapshot.save("x")
-        self.fail("unpack", PolyError("the first error"))
-        self.fail("discard_unpacked", PolyError("no docker"))
+        self.fail_volume("unpack", PolyError("the first error"))
+        self.fail_volume("discard_unpacked", PolyError("no docker"))
         with self.assertRaisesRegex(PolyError, "the first error"):
             snapshot.restore("x")
         self.assertEqual(self.shell.up, {"postgres"})
@@ -485,6 +507,48 @@ class Load(RunnerCase):
         with self.assertRaisesRegex(PolyError, "before the load"):
             load.load(LIKES.id, PLAN)
         self.assertFalse(self.shell.ran("load/stage2.js"))
+
+    def test_queue_and_its_origin_are_recorded_before_load(self):
+        self.shell.up.add("redpanda")
+        state.restored_mark("redpanda").write_text("both")
+        load.load(LIKES.id, PLAN)
+        meta = runs.last().meta
+        self.assertEqual((meta["queue"], meta["queue_snapshot"]), ("redpanda", "both"))
+
+    def test_explicit_seed_cannot_override_the_import(self):
+        other = state.Dataset("social", "s", "2")
+        state.write_json(other.folder / "manifest.json", {"entities": []})
+        with self.assertRaisesRegex(PolyError, "scale and seed"):
+            load.load(LIKES.id, PLAN, seed="2")
+        self.assertFalse(self.shell.ran("samples.py"))
+        self.assertFalse(runs.all_runs())
+
+    def test_a_changed_dataset_is_rejected_before_sampling_or_loading(self):
+        manifest = self.this.dataset.folder / "manifest.json"
+        changed = json.loads(manifest.read_text())
+        changed["entities"][0]["sha256"] = "b" * 64
+        state.write_json(manifest, changed)
+        with self.assertRaisesRegex(PolyError, "differs from the imported dataset"):
+            load.load(LIKES.id, PLAN)
+        self.assertFalse(self.shell.ran("samples.py"))
+        self.assertFalse(self.shell.ran("load/stage2.js"))
+        self.assertFalse(runs.all_runs())
+        self.assertNotIn("touched", self.this.read())
+
+    def test_data_from_a_later_lab_does_not_change_the_import(self):
+        manifest = self.this.dataset.folder / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["entities"].append({"name": "likes", "sha256": "b" * 64})
+        state.write_json(manifest, data)
+        self.this.update(lab=2)
+        load.load("social/02", PLAN)
+        self.assertEqual(self.status(), "complete")
+
+    def test_load_refuses_unknown_manifest_structure(self):
+        state.write_json(self.this.dataset.folder / "manifest.json", {})
+        with self.assertRaisesRegex(PolyError, "manifest"):
+            load.load(LIKES.id, PLAN)
+        self.assertFalse(self.shell.ran("samples.py"))
 
     def test_the_import_has_to_be_finished(self):
         self.this.update(finished=False)

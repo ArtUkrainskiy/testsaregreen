@@ -86,13 +86,20 @@ def create(root: Path, lab: Lab, engine: str, remote: Optional[str], existing: b
     ok(f"project created: {root}")
 
 
-def _launcher(root: Path) -> None:
-    path = root / "poly"
-    if not path.exists() and not path.is_symlink():
-        try:
-            path.symlink_to(os.path.relpath(config.ROOT / "poly", root))
-        except OSError:
-            note(f"run the CLI with {config.ROOT / 'poly'}")
+def _launcher(project: Project) -> None:
+    path = project.root / "poly"
+    target = config.ROOT / "poly"
+    try:
+        if path.is_symlink():
+            # Older installations used a relative link. Do not touch a user-supplied launcher.
+            old_root = project.previous_root or project.root
+            if os.readlink(path) != os.path.relpath(target, old_root):
+                return
+            path.unlink()
+        if not path.exists():
+            path.symlink_to(target)
+    except OSError:
+        note(f"run the CLI with {target}")
 
 
 def prepare(args: argparse.Namespace) -> None:
@@ -109,7 +116,7 @@ def prepare(args: argparse.Namespace) -> None:
     if command in ("setup", "labs", "lint", "solve", "projects", "help", None):
         return
     here = Path.cwd()
-    root = workspace.resolve(args.project) if args.project else workspace.discover(here)
+    root = workspace.resolve(args.project, strict=command != "progress") if args.project else workspace.discover(here)
     if command == "doctor" and not root:
         return
     starting = command in ("start", "init")
@@ -132,6 +139,7 @@ def prepare(args: argparse.Namespace) -> None:
             engine = next((s for s in selected if services.ALL[s].kind == services.DB), lab.description.fields.get("engine", config.settings.db))
             if engine not in services.names(services.DB) or (lab.is_incident and engine != lab.description.fields["engine"]):
                 raise PolyError(f"unsupported database for {lab.id}: {engine}")
+            workspace.registered()  # Fail before creating files if port reservations cannot be read.
             create(root, lab, engine, args.remote, command == "init" and not args.directory)
         elif args.remote:
             raise PolyError("existing project: its Git remotes are unchanged")
@@ -152,7 +160,7 @@ def prepare(args: argparse.Namespace) -> None:
             state.remember("lifecycle", "created")
         ignored = root / ".gitignore"
         if ignored.is_file() and "/poly" in ignored.read_text(errors="replace").splitlines():
-            _launcher(root)
+            _launcher(project)
         if here != root:
             note(f"working copy: cd {shlex.quote(str(root))}")
         if not (root / "poly").exists():
@@ -177,7 +185,7 @@ def _entries() -> list[Project]:
     def order(project: Project) -> tuple[float, str]:
         file = project.directory / "state"
         return (-(file.stat().st_mtime if file.exists() else 0), str(project.root))
-    return sorted(workspace.registered(), key=order)
+    return sorted(workspace.registered(strict=False), key=order)
 
 
 def _list(entries: list[Project], *, numbered: bool = False) -> None:

@@ -23,6 +23,8 @@ You are the next one on call. The provider will be slow again, and it will be do
 
 ## What to do
 
+When starting from the platform root, change into the working copy printed by `./poly start` before running the next command. Inside an existing project, `./poly start` resumes it.
+
 1. `./poly start incidents/01`, then `./poly reproduce`: 45 seconds of people using the app, the push gateway becomes slow in
    the middle.
 2. Find out **why a profile waits for a push**. Run it again and look at the service and at the database while it is

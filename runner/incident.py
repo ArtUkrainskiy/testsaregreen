@@ -12,6 +12,8 @@ import os
 import shlex
 import shutil
 import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -365,57 +367,99 @@ def _load_during_release(lab: Lab, mode: str) -> shell.Result:
     return shell.Result(command, code, out, problems)
 
 
-def _check_activity(writes: list[str]) -> str:
-    """After both versions are up, allow one convergence window for the writes acknowledged during the release."""
-    expected: dict[str, datetime] = {}
-    commented, published, pairs = set(), set(), set()
-    try:
-        for line in writes:
-            _, kind, post, stamp = line.split()
-            UUID(post)
-            at = net.timestamp(stamp)
-            expected[post] = max(expected.get(post, at), at)
-            if kind == "publish":
+@dataclass
+class _Activity:
+    published: Optional[datetime] = None
+    comments: dict[str, datetime] = field(default_factory=dict)
+
+
+def _journal(writes: list[str]) -> dict[str, _Activity]:
+    posts: dict[str, _Activity] = {}
+    count = None
+    ids: set[str] = set()
+    published, pairs = set(), set()
+    for line in writes:
+        if line.startswith("activity count "):
+            if count is not None:
+                raise ValueError("duplicate write count")
+            count = int(line.split()[2])
+            continue
+        _, kind, post, entity, stamp, version = line.split()
+        post, entity = str(UUID(post)), str(UUID(entity))
+        if entity in ids or version not in ("2.3", "2.4"):
+            raise ValueError(f"duplicate ID or unknown version for {entity}")
+        ids.add(entity)
+        record = posts.setdefault(post, _Activity())
+        at = net.timestamp(stamp)
+        if kind == "publish" and entity == post:
+            record.published = at
+            if version == "2.3":
                 published.add(post)
-            elif kind in ("comment", "pair"):
-                commented.add(post)
-                if kind == "pair":
-                    pairs.add(post)
-            else:
-                raise ValueError("unknown write")
-    except ValueError as exc:
-        return f"invalid write during the release: {exc}\n"
+        elif kind in ("comment", "pair"):
+            record.comments[entity] = at
+            if kind == "pair" and version == "2.3":
+                pairs.add(post)
+        else:
+            raise ValueError("invalid write kind or post ID")
     if not pairs.intersection(published):
-        return "no post and subsequent comment through 2.3 could be verified during the release\n"
-    deadline = time.monotonic() + 5
+        raise ValueError("no post and subsequent comment through 2.3 could be verified during the release")
+    if count != len(ids):
+        raise ValueError(f"incomplete activity log, got {len(ids)} records for {count} acknowledged writes")
+    return posts
 
-    def read(target: str):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError
-        return json.loads(net.request("GET", target, timeout=min(remaining, 1)))
 
-    while expected:
-        for post, want in list(expected.items()):
-            target = f"{url(2)}/posts/{post}"
-            try:
-                actual = read(target)
-                if net.timestamp(actual["last_activity_at"]) != want:
-                    continue
-                if post in commented:
-                    comments = read(target + "/comments")["items"]
-                    if net.timestamp(comments[-1]["created_at"]) != want:
-                        continue
-            except (OSError, ValueError, TypeError, KeyError, IndexError):
-                continue
-            del expected[post]
-        if expected and time.monotonic() >= deadline:
-            post = next(iter(expected))
-            return (f"2.4: {len(expected)} posts have missing comments or wrong last_activity_at, "
-                    f"e.g. /posts/{post} expected {expected[post].isoformat()}\n")
-        if expected:
-            time.sleep(0.2)
+def _inspect_post(item: tuple[str, _Activity]) -> str:
+    post, record = item
+    target = f"{url(2)}/posts/{post}"
+    try:
+        actual = json.loads(net.request("GET", target, timeout=1))
+        if str(UUID(actual["id"])) != post:
+            return "wrong post ID"
+        created = net.timestamp(actual["created_at"])
+        if record.published is not None and created != record.published:
+            return "wrong publication time"
+        latest = max(record.comments.values(), default=created)
+        if net.timestamp(actual["last_activity_at"]) != latest:
+            return f"wrong last_activity_at, expected {latest.isoformat()}"
+        if record.comments:
+            comments = json.loads(net.request("GET", target + "/comments", timeout=1))["items"]
+            found = {str(UUID(c["id"])): net.timestamp(c["created_at"]) for c in comments}
+            if len(found) != len(comments):
+                return "duplicate comment ID"
+            for key, stamp in record.comments.items():
+                if key not in found:
+                    if len(comments) >= 1000:
+                        return f"cannot verify comment {key} beyond the 1,000-item API limit"
+                    return f"missing comment {key}"
+                if found[key] != stamp:
+                    return f"wrong created_at for comment {key}"
+            if net.timestamp(comments[-1]["created_at"]) != latest:
+                return "the last comment does not match last_activity_at"
+    except OSError as exc:
+        return f"could not read the API ({exc})"
+    except (ValueError, TypeError, AttributeError, KeyError, IndexError):
+        return "invalid post or comments response"
     return ""
+
+
+def _check_activity(writes: list[str]) -> str:
+    """Allow five seconds for convergence. Always finish the first pass, even on a slow test host."""
+    try:
+        pending = _journal(writes)
+    except ValueError as exc:
+        return f"cannot verify writes during the release: {exc}\n"
+    deadline = time.monotonic() + 5
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        while True:
+            problems = {post: problem for post, problem in zip(pending, pool.map(_inspect_post, pending.items())) if problem}
+            if not problems:
+                return ""
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                post = next(iter(problems))
+                return f"2.4: {len(problems)} posts failed verification, e.g. /posts/{post}: {problems[post]}\n"
+            pending = {post: pending[post] for post in problems}
+            time.sleep(min(0.2, remaining))
 
 
 def _report(lab: Lab) -> list[str]:

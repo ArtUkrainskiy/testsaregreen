@@ -36,6 +36,12 @@ def url(kind: str) -> None:
 
 
 # ── db ──
+def db_container(name: Optional[str]) -> None:
+    """Resolve the actual Compose container for scripts, including project selection."""
+    docker.require()
+    say(docker.container_of(name or services.need(DB).name))
+
+
 def db_status() -> None:
     docker.require()
     service = services.running(DB)
@@ -133,6 +139,13 @@ def broker_reset(kind: str) -> None:
             raise PolyError(f"cannot confirm that {service.volume} belongs to {docker.PROJECT}")
         note(f"recreating {service.name} with no data")
         services.remove(service)
+        # Invalidate the restored pair before removing data, even if the command is interrupted.
+        paired = state.restored_snapshot(service)
+        if paired:
+            for database in services.of_kind(DB):
+                if state.restored_snapshot(database) == paired:
+                    state.restored_mark(database.name).unlink(missing_ok=True)
+        state.restored_mark(service.name).unlink(missing_ok=True)
         shell.run(["docker", "volume", "rm", "-f", str(service.volume)], what=f"cannot delete the data of {service.name}")
         services.forget_volume(str(service.volume))
         services.start_and_wait(service)

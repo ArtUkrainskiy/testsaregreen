@@ -66,6 +66,15 @@ class FailedRequests(RunnerCase):
         for text in ("bad", "{}", "[]", report(self.name, [(900, "bad")]), report("/unknown", [(1, "bad")])):
             self.assertIsNone(feedback.hurl(text, [self.source]))
 
+    def test_write_integrity_failures_take_priority_over_green_load_metrics(self):
+        text = "720 requests, 99% of them within 100 ms, 0 failed\n2.4: 2 posts failed verification, e.g. /posts/private: missing comment id"
+        issue = feedback.load(text, 720)
+        self.assertEqual(issue.kind, "write_integrity")
+        self.assertIn("missing comment", issue.detail)
+        self.assertNotIn("private", issue.summary)
+        self.assertIn("acknowledged writes", issue.summary)
+        self.assertEqual(feedback.load("cannot verify writes during the release: incomplete activity log", 720).kind, "write_log")
+
     def test_load_measurements_and_no_traffic_are_distinct(self):
         issue = feedback.load("900 requests, 99% of them within 2401 ms, 3 failed (POST: 3)\n", 900)
         self.assertIn("2401 ms", issue.summary)

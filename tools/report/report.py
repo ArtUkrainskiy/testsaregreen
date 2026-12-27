@@ -69,6 +69,7 @@ COMPARABLE = [("engine", "the DB"), ("dataset", "the dataset"), ("dataset_finger
               ("load_seed", "the load seed"), ("load_scripts", "the load scripts (lib.js, stage2.js)"),
               ("k6", "the k6 limits"), ("machine", "the machine"), ("db_config", "the DB settings"),
               ("db_container", "the DB container limits"), ("snapshot", "the snapshot they started from"),
+              ("queue", "the queue"), ("queue_snapshot", "the queue snapshot"),
               ("monitoring", "the monitoring (it takes a part of the processor)")]
 
 def compat(meta, other_meta):

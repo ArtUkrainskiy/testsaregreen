@@ -167,6 +167,8 @@ def _infrastructure(commands) -> None:
     p.add_argument("--wipe", action="store_true")
     db("status", lambda _: infra.db_status())
     db("url", lambda _: infra.url(DB))
+    p = db("container", lambda a: infra.db_container(a.name))
+    p.add_argument("name", nargs="?", type=_one_of(services.names(DB)), metavar="|".join(services.names(DB)))
     db("shell", lambda _: infra.db_shell())
     db("reset", lambda _: infra.db_reset())
     p = db("logs", lambda a: infra.db_logs(a.follow))

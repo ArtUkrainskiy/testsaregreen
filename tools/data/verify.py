@@ -377,8 +377,11 @@ class Verify:
             if b is None: return None
             page = self.items(b, url(path, self.nm(viewer)))
             if page is None or not self.has(b, ["next_cursor"], url(path, self.nm(viewer))): return None
-            items += page; cur = b.get("next_cursor")
-            if not cur: return items, True
+            where = url(path, self.nm(viewer))
+            if not self.r.ok(len(page) <= 100, where, f"{len(page)} items on a page with limit=100"): return None
+            items += page; cur = b["next_cursor"]
+            if cur is None: return items, True
+            if not self.r.ok(isinstance(cur, str) and cur != "", where, "next_cursor must be a nonempty string or null"): return None
             if not self.r.ok(str(cur) not in seen, url(path, self.nm(viewer)), f"the same next_cursor again, the list never ends: {short(cur)}"): return None
             seen.add(str(cur))
             if not page: self.r.ok(False, url(path, self.nm(viewer)), "an empty page with a next_cursor"); return None
@@ -496,7 +499,11 @@ class Verify:
             items, whole = w
         else: items = digest
         total = len(items)
-        if not self.in_order([(x.get("id"), x.get("created_at")) for x in items], where): return None
+        order = [(x.get("id"), x.get("created_at")) for x in items]
+        if not self.in_order(order, where): return None
+        if digest is not None:
+            self.r.ok(all(moment(a[1]) != moment(b[1]) or a[0] > b[0] for a, b in zip(order, order[1:])),
+                      where, "digest posts with equal times must be sorted by id descending")
         out = [x["id"] for x in items if since and moment(x["created_at"]) < moment(since) or until and moment(x["created_at"]) >= moment(until)]      # [since, until)
         self.r.ok(not out, where, f"{len(out)} posts from outside the period, e.g. {short(out[:1])}")
         fresh = [x["id"] not in d.P and self.new((x.get("author") or {}).get("username"), x["created_at"]) for x in items]
@@ -513,7 +520,10 @@ class Verify:
         items = [x for x in items if x.get("id") not in d.P or not unsure(x["id"])]
         want = [(pid, d.at(t)) for t, pid in want if d.visible(d.P[pid][0], viewer) and not unsure(pid)]
         got = [(x.get("id"), x.get("created_at")) for x in items]
-        if items or whole or not total: self.same(got, want, whole, where)
+        if digest is not None and not whole:
+            # Known visible posts form an exact prefix after filtering new and uncertain posts from both lists.
+            self.same(got, want[:len(got)], True, where)
+        elif items or whole or not total: self.same(got, want, whole, where)
         for x in items: self.post(x, viewer, where)
         return total if whole else None
 
@@ -573,7 +583,8 @@ class Verify:
             self.top(b, "tag", "post_count", collections.Counter({t: n for t, n in d.tag_n.items() if t.startswith(pre)}), 20, url(p))
     def check_digest(self):
         d = self.d
-        p = "/hashtag-digest?" + urlencode({"tags": ",".join(d.tags), "per_tag": 5})
+        limit = 5
+        p = "/hashtag-digest?" + urlencode({"tags": ",".join(d.tags), "per_tag": limit})
         for v in [None] + d.viewers[:1]:
             b = self.get(p, v)
             if b is None: continue
@@ -582,7 +593,10 @@ class Verify:
             for x in b.get("items") or []:
                 if x.get("tag") not in d.by_tag: continue
                 self.count(x.get("post_count"), d.tag_n[x["tag"]], w, f"post_count of {x['tag']}")
-                self.posts(p, d.by_tag[x["tag"]], v, digest=x.get("posts") or [], whole=len(x.get("posts") or []) < 5, fits=tagged(x["tag"]))
+                posts = x.get("posts")
+                if not self.r.ok(isinstance(posts, list) and all(isinstance(row, dict) for row in posts), w, "posts must be a list of objects"): continue
+                self.r.ok(len(posts) <= limit, w, f"{x['tag']} returned {len(posts)} posts for per_tag={limit}")
+                self.posts(p, d.by_tag[x["tag"]], v, digest=posts, whole=len(posts) < limit, fits=tagged(x["tag"]))
     def check_search(self):
         d = self.d
         for params, want in d.S:

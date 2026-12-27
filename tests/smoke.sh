@@ -3,7 +3,7 @@
 #
 #     tests/smoke.sh uses disposable project directories and namespaces.
 # An incident as it is given must fail its checks, but not the first step ("nothing is broken": the tests can run at all).
-# That right solutions pass is not checked here: they would be spoilers.
+# tests/release.py also exercises a working and a subtly broken repair of incident 04.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -48,10 +48,21 @@ for folder in tracks/incidents/[0-9]*/; do
   # A stopped service or a broken test tool must not count as reproducing the incident.
   record="$POLY_HOME/projects/$(cat "$project/.poly/id")/state"
   reason=$(awk -F= -v key="reason-$lab" '$1 == key {print $2}' "$record")
-  case "$reason" in
-    assertion|read_budget|load) ;;
-    *) fail "$lab: expected a contract or performance failure, got '${reason:-no reason}'" ;;
+  step=$(awk -F= -v key="attempt-$lab" '$1 == key {print $2}' "$record")
+  case "$lab" in
+    incidents/01-*) expected="slow assertion" ;;
+    incidents/02-*) expected="crowd assertion" ;;
+    incidents/03-*) expected="ordinary read_budget" ;;
+    incidents/04-*) expected="rollout load" ;;
+    *) expected="" ;;
   esac
+  if [[ -n "$expected" ]]; then
+    if [[ "$step" != 1/* || "$reason" != "${expected#* }" ]] || ! grep -q "✗ 2 ${expected%% *} " "$output"; then
+      fail "$lab: expected $expected at step 2, got $step $reason"
+    fi
+  else
+    [[ "$reason" =~ ^(assertion|read_budget|load)$ ]] || fail "$lab: unexpected failure $reason"
+  fi
   case "$lab" in
     incidents/01-*) grep -Eq '(Timed request|Slowest of [0-9]+ timed requests) .*target < 1,000' "$output" || fail "$lab: missing HTTP deadline" ;;
     incidents/02-*) if grep -q '  target ' "$output"; then fail "$lab: unexpected performance score"; fi ;;

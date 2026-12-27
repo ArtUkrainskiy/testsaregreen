@@ -94,6 +94,55 @@ class Projects(unittest.TestCase):
         self.assertIn("hint 1", self.call("hint", cwd=copy))
         self.assertIn("hint 3", self.call("hint", cwd=moved))
 
+    def test_broken_neighbor_does_not_block_reading_other_projects(self):
+        good, bad = self.root / "good", self.root / "broken"
+        for root in (good, bad):
+            self.call("init", "social", "--dir", root)
+        record = self.directory(bad) / "project.json"
+        record.write_text(json.dumps({**json.loads(record.read_text()), "task": []}))
+        self.assertIn("cannot read project record", self.call("projects"))
+        record.write_text("{")
+        self.assertIn("No checks yet", self.call("progress", cwd=good))
+        self.assertIn("No checks yet", self.call("progress", "--project", "good"))
+        listing = self.call("projects")
+        self.assertIn("cannot read project record", listing)
+        self.assertIn(str(good), listing)
+        self.assertIn("cannot read project record", self.call("progress", cwd=bad, code=1))
+        self.assertIn("cannot read project record", self.call("init", "social", "--dir", self.root / "new", code=1))
+        self.assertFalse((self.root / "new").exists())
+
+    def test_relative_launcher_repaired_on_a_deeper_move_without_replacing_a_custom_link(self):
+        root = self.root / "first"
+        self.call("init", "social", "--dir", root)
+        marker = self.directory(root)
+        (root / "poly").unlink()
+        (root / "poly").symlink_to(os.path.relpath(config.ROOT / "poly", root))
+        nested = self.root / "nested"
+        nested.mkdir()
+        moved = root.rename(nested / "moved")
+        self.call("init", cwd=moved)
+        self.assertEqual(self.directory(moved), marker)
+        self.assertTrue((moved / "poly").samefile(config.ROOT / "poly"))
+        (moved / "poly").unlink()
+        (moved / "poly").symlink_to("my-custom-launcher")
+        self.call("init", cwd=moved)
+        self.assertEqual(os.readlink(moved / "poly"), "my-custom-launcher")
+
+    def test_measurement_uses_the_selected_projects_postgres(self):
+        project = self.root / "incident"
+        self.call("init", "incidents/02", "--dir", project)
+        stub = self.root / "docker"
+        stub.write_text('#!/bin/sh\necho "$*" >> "$PWD/requests"\nexit 0\n')
+        stub.chmod(0o755)
+        script = config.ROOT / "tracks/incidents/02-wrong-counters/rollout/measure.sh"
+        env = {**self.env, "PATH": str(self.root) + os.pathsep + self.env["PATH"]}
+        result = subprocess.run([script, "1", "--project", project], cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        commands = (self.root / "requests").read_text()
+        self.assertIn("label=com.docker.compose.project=poly-" + self.directory(project).name, commands)
+        self.assertNotIn("project=testsaregreen", commands)
+        self.assertNotIn("exec ", commands)
+
     def test_unrelated_folder_and_nested_repo(self):
         folder = self.root / "existing"
         folder.mkdir()

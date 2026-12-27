@@ -1,9 +1,11 @@
 """poly check, the steps, races, commits, watch"""
+import json
 import os
 import re
 from datetime import datetime, timezone
 from unittest.mock import patch
 from urllib.parse import unquote
+from uuid import UUID
 
 from support import GATEWAY_INCIDENT, LIKES, RunnerCase, net, services, shell, state
 
@@ -305,8 +307,10 @@ class Incident(RunnerCase):
 
 class Release(RunnerCase):
     """An incident with two versions: production and the learner's release."""
-    WRITES = ("activity publish aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa 2026-01-02T03:04:05Z\n"
-              "activity pair aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa 2026-01-02T03:04:06Z\n")
+    POST = str(UUID(int=1))
+    COMMENT = str(UUID(int=2))
+    WRITES = (f"activity publish {POST} {POST} 2026-01-02T03:04:05Z 2.3\n"
+              f"activity pair {POST} {COMMENT} 2026-01-02T03:04:06Z 2.3\nactivity count 2\n")
 
     def setUp(self):
         super().setUp()
@@ -325,8 +329,8 @@ class Release(RunnerCase):
     @staticmethod
     def answer(method, url, **_):
         if url.endswith("/comments"):
-            return '{"items":[{"created_at":"2026-01-02T03:04:06Z"}]}'
-        return '{"last_activity_at":"2026-01-02T03:04:06+00:00"}'
+            return json.dumps({"items": [{"id": Release.COMMENT, "created_at": "2026-01-02T03:04:06Z"}]})
+        return json.dumps({"id": Release.POST, "created_at": "2026-01-02T03:04:05Z", "last_activity_at": "2026-01-02T03:04:06+00:00"})
 
     def test_rollout_needs_evidence_even_when_k6_exits_successfully(self):
         self.shell.on("docker logs poly-k6", out="720 requests, 0 failed\n")
@@ -357,9 +361,53 @@ class Release(RunnerCase):
 
     def test_a_missing_comment_cannot_pass_even_with_the_right_timestamp(self):
         self.replace(net, "request", lambda method, url, **kw: '{"items":[]}' if url.endswith("/comments") else self.answer(method, url))
-        clock = iter([0, 0, 0, 6])
+        clock = iter([0, 6])
         self.replace(incident.time, "monotonic", lambda: next(clock))
-        self.assertIn("missing comments", incident._check_activity(self.WRITES.splitlines()))
+        self.assertIn("missing comment", incident._check_activity(self.WRITES.splitlines()))
+
+    def test_earlier_acknowledged_comment_cannot_disappear_or_change_id(self):
+        missing = str(UUID(int=3))
+        for stamp in ("05", "06"):  # same timestamp as the final comment is possible
+            rows = self.WRITES.splitlines()[:-1] + [f"activity comment {self.POST} {missing} 2026-01-02T03:04:{stamp}Z 2.4", "activity count 3"]
+            with patch.object(incident.time, "monotonic", side_effect=[0, 6]):
+                self.assertIn(f"missing comment {missing}", incident._check_activity(rows))
+
+    def test_valid_comments_with_the_same_time_can_both_be_confirmed(self):
+        other = str(UUID(int=3))
+        rows = self.WRITES.splitlines()[:-1] + [f"activity comment {self.POST} {other} 2026-01-02T03:04:06Z 2.4", "activity count 3"]
+
+        def answer(method, url, **options):
+            response = json.loads(self.answer(method, url, **options))
+            if url.endswith("/comments"):
+                response["items"].append({**response["items"][0], "id": other})
+            return json.dumps(response)
+
+        self.replace(net, "request", answer)
+        self.assertEqual(incident._check_activity(rows), "")
+
+    def test_a_truncated_log_or_duplicate_acknowledgement_is_not_evidence(self):
+        rows = self.WRITES.splitlines()
+        self.assertIn("incomplete", incident._check_activity(rows[:-1]))
+        self.assertIn("incomplete", incident._check_activity([*rows[:-1], "activity count 3"]))
+        self.assertIn("duplicate ID", incident._check_activity([*rows, rows[1]]))
+        self.assertIn("no post", incident._check_activity(self.WRITES.replace("2.3", "2.4").splitlines()))
+
+    def test_slow_first_sweep_never_reports_unvisited_posts_as_lost(self):
+        rows = []
+        for i in range(101):
+            post, comment = UUID(int=i * 2 + 1), UUID(int=i * 2 + 2)
+            rows += [f"activity publish {post} {post} 2026-01-02T03:04:05Z 2.3", f"activity pair {post} {comment} 2026-01-02T03:04:06Z 2.3"]
+        calls = []
+
+        def answer(method, url, **kwargs):
+            calls.append(url)
+            post = UUID(url.split("/posts/")[1].split("/")[0])
+            return self.answer(method, url).replace(self.POST, str(post)).replace(self.COMMENT, str(UUID(int=post.int + 1)))
+
+        self.replace(net, "request", answer)
+        self.replace(incident.time, "monotonic", lambda: 0.04 * len(calls))
+        self.assertEqual(incident._check_activity([*rows, "activity count 202"]), "")
+        self.assertEqual(len(calls), 202)
 
     def test_only_production_is_started(self):
         incident.deploy(self.lab)

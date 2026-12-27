@@ -15,6 +15,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tools.data.importer import fingerprint  # noqa: E402
+
 from runner import config, labs, net, services, shell, state  # noqa: E402
 
 
@@ -102,8 +104,9 @@ class RunnerCase(unittest.TestCase):
     def imported(self, engine: str = "postgres", theme: str = "social", **values) -> state.Import:
         """An import is recorded for this engine, and its dataset is there."""
         this = state.Import(state.Dataset(theme, "s", "1"), engine)
-        this.update(**{"dataset": "s:1", "fingerprint": "f", "lab": 2, "t0": "2026-01-01T00:00:00+00:00", "finished": True, "volume": "created-1", **values})
-        state.write_json(this.dataset.folder / "manifest.json", {"version": 1})
+        manifest = {"generator": theme, "version": 1, "entities": [{"name": "users", "sha256": "a" * 64}]}
+        this.update(**{"dataset": "s:1", "fingerprint": fingerprint(this.dataset.folder, manifest, 2), "lab": 2, "t0": "2026-01-01T00:00:00+00:00", "finished": True, "volume": "created-1", **values})
+        state.write_json(this.dataset.folder / "manifest.json", manifest)
         return this
 
 

@@ -100,9 +100,10 @@ python3 -m unittest discover tests                  # all, from the root of the 
 python3 -m unittest discover tests -k restore        # only the tests with this word in the name
 ```
 
-`tests/smoke.sh` runs the polygon with real containers: the three engines start, and every incident as it is given is red
-(3 to 5 minutes; it deletes the databases of the incidents). GitHub Actions (`.github/workflows/ci.yml`) runs all of it on every
-push: the tests on Python 3.9 and 3.14, `poly lint`, `ruff check`, `mypy`, the OpenAPI contracts, the smoke test.
+`tests/smoke.sh` runs all three engines and checks where each starter fails. `tests/isolation.sh`
+checks two independent projects. `python3 tests/release.py` applies the walkthrough SQL to a disposable
+copy of incident 04 and requires all steps to pass. It then hides an earlier comment and requires the
+rollout check to identify the missing write. These checks run in GitHub Actions alongside the unit tests.
 
 An incident with `production:` in `lab.yaml` is a release: copy 1 runs that folder, copy 2 the learner's code, on one database. `@rollout` in the `tests:`
 of a step starts both on a fresh copy of the data, `@load` does it while people and an analyst use the database (the last section of `incident.py`).

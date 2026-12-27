@@ -58,3 +58,5 @@ jobs:
       - uses: actions/checkout@v7
       - run: tests/smoke.sh
       - run: tests/isolation.sh
+      - name: Verify the migration repair and detect lost comments
+        run: python3 tests/release.py

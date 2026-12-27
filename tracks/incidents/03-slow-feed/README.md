@@ -19,6 +19,8 @@
 
 ## What to do
 
+When starting from the platform root, change into the working copy printed by `./poly start` before running the next command. Inside an existing project, `./poly start` resumes it.
+
 1. `./poly start incidents/03`, then `./poly reproduce`: four kinds of readers open their feeds, one request a second. Who waits longest? The
    numbers are from a quiet hour; what do they mean for a Monday morning?
 2. Do not read the code yet. Ask the database what it spends its time on (below). Write down the **three** most expensive statements and what each

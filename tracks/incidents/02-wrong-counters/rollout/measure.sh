@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # The releases of the walkthrough, section 5, side by side: how many transactions do they get through, how many deadlocks?
 #
-#     ./poly db up postgres
-#     tracks/incidents/02-wrong-counters/rollout/measure.sh [seconds per pair, default 12]
+#     tracks/incidents/02-wrong-counters/rollout/measure.sh [seconds per pair, default 12] --project <path>
 #
 # Three people like and unlike one post in 8 connections; half of the transactions run the code of one release, half of the
 # other. It spoils the walkthrough. It works in a unique database and removes it at the end.
 set -euo pipefail
 
-seconds=${1:-12}
-container=$(docker ps --filter label=com.docker.compose.project=testsaregreen --filter label=com.docker.compose.service=postgres --format '{{.Names}}')
-[ -n "$container" ] || { echo "PostgreSQL is not running: ./poly db up postgres" >&2; exit 1; }
+seconds=12
+if [[ ${1:-} =~ ^[1-9][0-9]*$ ]]; then
+  seconds=$1
+  shift
+fi
+case "$# ${1:-}" in
+  "0 "|"1 --legacy"|"2 --project") ;;
+  *) echo "usage: measure.sh [seconds] [--project <name, ID or path> | --legacy]" >&2; exit 1 ;;
+esac
+platform=$(cd "$(dirname "$0")/../../../.." && pwd)
+container=$("$platform/poly" db container postgres "$@")
+[[ -n "$container" ]] || exit 1
 
 sql() { docker exec -i "$container" psql -U polygon -d "$1" -v ON_ERROR_STOP=1 -qAt; }
 workspace=$(docker exec "$container" mktemp -d /tmp/rollout.XXXXXXXXXX)

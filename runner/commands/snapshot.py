@@ -240,6 +240,7 @@ def restore(name: Optional[str]) -> None:
         _launch(snapshot.services)
     for service in snapshot.services:
         services.wait_healthy(service)
+    state.remember("engine", snapshot.services[0].name)
     if has_postgres and (incidents or _incident_databases()):
         warn("the databases of the incidents are in the same volume: they are as they were when the snapshot was saved, too "
              "(a fresh one: ./poly app reset)")

@@ -34,6 +34,7 @@ Database (one engine at a time):
   poly db down [--wipe]               stop only the running DB (--wipe deletes its entire volume)
   poly db status                      what is running and how to connect
   poly db url                         connection string for your app
+  poly db container [engine]          print the running DB container name for this project
   poly db shell                       psql / mysql / mongosh in the running engine
   poly db reset                       empty the Social database. For incidents use poly app reset
   poly db logs [-f]                   server log (slow queries, plans, deadlocks)

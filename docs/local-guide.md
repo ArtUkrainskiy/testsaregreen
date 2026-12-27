@@ -21,6 +21,9 @@ Run `./poly` in a terminal to choose a project and an action. Use `n` for a new 
 From the platform root, `./poly start` goes straight to the project picker. A new lab gets a sibling directory
 with an independent Git repository. Change to the printed directory and open it in your IDE.
 The local `./poly` symlink runs this clone's script. No global installation is needed.
+If you move a working copy, run `./poly start --project /new/path` from the platform root.
+This updates its registration and repairs older relative launchers. `./poly projects` warns about damaged
+records. You can still read a healthy project's progress from its directory while you repair a different record.
 
 To run `poly` in any folder, you can add an alias to your shell profile. For example, if the
 platform is in `~/projects/testsaregreen`, use `alias poly='"$HOME/projects/testsaregreen/poly"'`.
@@ -201,6 +204,7 @@ Press `r` in `./poly watch` to retry after the import finishes.
 ./poly doctor                check the environment
 ./poly uninstall             remove project Docker resources with confirmation
 ./poly db up|down|status|url|shell|reset|logs
+./poly db container postgres  # print this project's running PostgreSQL container name
 ./poly db down --wipe        delete only the running DB's volume (including incident databases on PostgreSQL)
 ./poly cache|queue up|down|url|shell|reset
 ./poly mock up|down|url|logs|mode|reset   mocks of external systems (push gateway, search cluster)
@@ -252,6 +256,14 @@ tracks/<theme>/<lab>/
 ```
 
 The social track checks your service over HTTP. In labs 02–04 you can also import history, run k6 and compare reports.
+Restoring a snapshot selects its database engine for the next start. Resetting the queue invalidates
+the restored state used by `report --compare`. Restore the same snapshot before each comparable run.
+
+`load` checks the dataset manifest against the recorded import before sampling any keys. Generator
+version 6 records the change to #TAG media URLs. If you regenerated older files and the fingerprints
+differ, restore the files used for the import or make a new import in a clean database. Keep a snapshot
+before replacing data you need.
+
 See the [posts experiment](../tracks/social/02-posts/) for the import contract and snapshot workflow.
 Individual incidents can enforce deadlines, database page budgets and recovery after a crash.
 
